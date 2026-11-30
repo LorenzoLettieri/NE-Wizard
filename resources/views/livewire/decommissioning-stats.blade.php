@@ -47,7 +47,7 @@
     </div>
 
     <div class="row g-3 mb-4">
-        <div class="col-12 col-md-4">
+        <div class="col-12 col-sm-6 col-xl">
             <div class="card border-0 shadow-sm h-100">
                 <div class="card-body">
                     <div class="text-muted small">Fine Lavori</div>
@@ -58,7 +58,7 @@
                 </div>
             </div>
         </div>
-        <div class="col-12 col-md-4">
+        <div class="col-12 col-sm-6 col-xl">
             <div class="card border-0 shadow-sm h-100">
                 <div class="card-body">
                     <div class="text-muted small">Prog pagato</div>
@@ -66,11 +66,27 @@
                 </div>
             </div>
         </div>
-        <div class="col-12 col-md-4">
+        <div class="col-12 col-sm-6 col-xl">
             <div class="card border-0 shadow-sm h-100">
                 <div class="card-body">
                     <div class="text-muted small">Prog da pagare</div>
                     <div class="fs-3 fw-bold">{{ number_format($summary['unpaid_prog_total'], 2, ',', '.') }} &euro;</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6 col-xl">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">Pagato NE</div>
+                    <div class="fs-3 fw-bold">{{ number_format($summary['paid_ne_total'], 2, ',', '.') }} &euro;</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6 col-xl">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">Agio</div>
+                    <div class="fs-3 fw-bold">{{ number_format($summary['agio_total'], 2, ',', '.') }} &euro;</div>
                 </div>
             </div>
         </div>
@@ -94,6 +110,8 @@
                             <th class="text-end">Fine Lavori</th>
                             <th class="text-end">Prog pagato</th>
                             <th class="text-end">Prog da pagare</th>
+                            <th class="text-end">Pagato NE</th>
+                            <th class="text-end">Agio</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -105,10 +123,12 @@
                                 <td class="text-end">{{ $row['completed_count'] }}</td>
                                 <td class="text-end">{{ number_format($row['paid_prog_total'], 2, ',', '.') }} &euro;</td>
                                 <td class="text-end">{{ number_format($row['unpaid_prog_total'], 2, ',', '.') }} &euro;</td>
+                                <td class="text-end">{{ number_format($row['paid_ne_total'], 2, ',', '.') }} &euro;</td>
+                                <td class="text-end">{{ number_format($row['agio_total'], 2, ',', '.') }} &euro;</td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="6" class="text-center text-muted py-4">
+                                <td colspan="8" class="text-center text-muted py-4">
                                     Nessun progettista Deco trovato.
                                 </td>
                             </tr>

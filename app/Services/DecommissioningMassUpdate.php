@@ -28,6 +28,10 @@ use Throwable;
  * Gli importi seguono le stesse regole del form: quantità o impresa modificate ricalcolano gli importi
  * dalle tariffe (chi gestisce la contabilità può fornirli esplicitamente), e i totali seguono gli importi.
  *
+ * Un CLLI che non esiste diventa un nuovo decommissioning (se l'utente può crearne), con le regole del form.
+ * Per non creare doppioni per sbaglio, non diventa nuovo un CLLI che esiste ma l'utente non vede, né uno
+ * che differisce da un CLLI esistente solo per spazi, trattini o punti.
+ *
  * analyze() non scrive nulla e descrive tutto ciò che succederebbe; apply() esegue quel piano.
  */
 final class DecommissioningMassUpdate
@@ -55,6 +59,9 @@ final class DecommissioningMassUpdate
     /** @var Collection<int, Collection<int, CompanyDecommissioningRate>>|null */
     private ?Collection $rates = null;
 
+    /** @var array{exact: array<string, true>, compact: array<string, string>}|null */
+    private ?array $allCllis = null;
+
     public function __construct(private readonly User $user) {}
 
     /**
@@ -66,6 +73,8 @@ final class DecommissioningMassUpdate
      *     columns: list<array{heading: string, label: string}>,
      *     ignoredColumns: list<array{heading: string, reason: string}>,
      *     updates: list<array{row: int, id: int, clli: string, comune: ?string, changes: list<array{label: string, old: string, new: string, derived: bool}>, hiddenChanges: bool, payload: array<string, mixed>, before: array<string, mixed>}>,
+     *     creates: list<array{row: int, clli: string, comune: ?string, fields: list<array{label: string, value: string, note: ?string}>, hiddenChanges: bool, payload: array<string, mixed>}>,
+     *     canCreate: bool,
      *     unchanged: int,
      *     errors: list<array{row: int, clli: string, messages: list<string>}>,
      *     hash: ?string
@@ -79,6 +88,8 @@ final class DecommissioningMassUpdate
             'columns' => [],
             'ignoredColumns' => [],
             'updates' => [],
+            'creates' => [],
+            'canCreate' => $this->canCreate(),
             'unchanged' => 0,
             'errors' => [],
             'hash' => null,
@@ -176,68 +187,66 @@ final class DecommissioningMassUpdate
         $records = $this->loadRecords(array_keys($rowsByClli));
         $this->preloadLookups(array_values($columns));
 
+        // CLLI che sarebbero nuovi, raggruppati ignorando spazi e trattini: due righe "quasi uguali" sono un indizio di errore
+        $newRowsByCompact = [];
+        foreach ($rowsByClli as $clli => $rowNumbers) {
+            if (count($rowNumbers) === 1 && ! isset($records[$clli])) {
+                $newRowsByCompact[$this->compactKey($clli)][] = $rowNumbers[0];
+            }
+        }
+
         foreach ($dataRows as $rowNumber => $row) {
             $clli = $clliByRow[$rowNumber];
-            $displayClli = trim($this->toText($row[$clliIndex] ?? null));
+            $displayClli = $this->cleanClli($this->toText($row[$clliIndex] ?? null));
+            $reject = function (string ...$messages) use (&$plan, $rowNumber, $displayClli): void {
+                $plan['errors'][] = ['row' => $rowNumber, 'clli' => $displayClli, 'messages' => $messages];
+            };
 
             if ($clli === '') {
-                $plan['errors'][] = ['row' => $rowNumber, 'clli' => '', 'messages' => ['CLLI mancante']];
+                $reject('CLLI mancante');
 
                 continue;
             }
 
             if (count($rowsByClli[$clli]) > 1) {
-                $plan['errors'][] = [
-                    'row' => $rowNumber,
-                    'clli' => $displayClli,
-                    'messages' => ['CLLI ripetuto nel file (righe '.implode(', ', $rowsByClli[$clli]).'): nessuna di queste righe viene applicata'],
-                ];
+                $reject('CLLI ripetuto nel file (righe '.implode(', ', $rowsByClli[$clli]).'): nessuna di queste righe viene applicata');
 
                 continue;
             }
 
             $matches = $records[$clli] ?? [];
 
-            if ($matches === []) {
-                $plan['errors'][] = ['row' => $rowNumber, 'clli' => $displayClli, 'messages' => ['CLLI non trovato']];
+            if (count($matches) > 1) {
+                $reject('Più decommissioning hanno questo CLLI (ID '.implode(', ', array_map(fn ($record) => $record->id, $matches)).'): correggili prima dall\'applicazione');
 
                 continue;
             }
 
-            if (count($matches) > 1) {
-                $plan['errors'][] = [
-                    'row' => $rowNumber,
-                    'clli' => $displayClli,
-                    'messages' => ['Più decommissioning hanno questo CLLI (ID '.implode(', ', array_map(fn ($record) => $record->id, $matches)).'): correggili prima dall\'applicazione'],
-                ];
+            if ($matches === []) {
+                $problem = $this->whyCannotCreate($clli, $rowNumber, $newRowsByCompact);
+
+                if ($problem !== null) {
+                    $reject($problem);
+
+                    continue;
+                }
+            }
+
+            [$values, $messages] = $this->parseRow($row, $columns);
+
+            if ($messages !== []) {
+                $reject(...$messages);
+
+                continue;
+            }
+
+            if ($matches === []) {
+                $plan['creates'][] = ['row' => $rowNumber, 'clli' => $displayClli] + $this->describeCreate($displayClli, $values);
 
                 continue;
             }
 
             $record = $matches[0];
-            $values = [];
-            $messages = [];
-
-            foreach ($columns as $index => $field) {
-                $raw = $row[$index] ?? null;
-
-                if ($this->isBlank($raw)) {
-                    continue;
-                }
-
-                try {
-                    $values[$field] = $this->parse($field, $raw);
-                } catch (RuntimeException $exception) {
-                    $messages[] = $this->fields()[$field]['label'].': '.$exception->getMessage();
-                }
-            }
-
-            if ($messages !== []) {
-                $plan['errors'][] = ['row' => $rowNumber, 'clli' => $displayClli, 'messages' => $messages];
-
-                continue;
-            }
-
             $update = $this->describeUpdate($record, $values);
 
             if ($update === null) {
@@ -254,24 +263,32 @@ final class DecommissioningMassUpdate
             ] + $update;
         }
 
-        $plan['hash'] = hash('sha256', json_encode(array_map(
-            fn (array $update) => [$update['id'], $update['payload'], $update['before']],
-            $plan['updates'],
-        )));
+        $plan['hash'] = hash('sha256', json_encode([
+            array_map(fn (array $update) => [$update['id'], $update['payload'], $update['before']], $plan['updates']),
+            array_map(fn (array $create) => $create['payload'], $plan['creates']),
+        ]));
 
         return $plan;
     }
 
     /**
-     * Applica un piano prodotto da analyze(), tutto o niente.
+     * Applica un piano prodotto da analyze(), tutto o niente. I nuovi decommissioning si creano solo se richiesto.
+     *
+     * @return array{updated: int, created: list<int>}
      */
-    public function apply(array $plan): int
+    public function apply(array $plan, bool $createNew = false): array
     {
         if ($plan['fatal'] !== null) {
             throw new RuntimeException($plan['fatal']);
         }
 
-        return DB::transaction(function () use ($plan): int {
+        $creates = $createNew ? $plan['creates'] : [];
+
+        if ($creates !== [] && ! $this->canCreate()) {
+            throw new RuntimeException('Non hai il permesso di creare nuovi decommissioning.');
+        }
+
+        return DB::transaction(function () use ($plan, $creates): array {
             foreach ($plan['updates'] as $update) {
                 $record = Decommissioning::query()->lockForUpdate()->findOrFail($update['id']);
 
@@ -282,8 +299,214 @@ final class DecommissioningMassUpdate
                 $record->fill($update['payload'])->save();
             }
 
-            return count($plan['updates']);
+            $created = [];
+
+            foreach ($creates as $create) {
+                // Qualcuno potrebbe averlo creato dopo l'anteprima: meglio fermarsi che fare un doppione
+                $taken = Decommissioning::query()
+                    ->where(DB::raw('UPPER(TRIM(clli))'), $this->normalizeKey($create['clli']))
+                    ->lockForUpdate()
+                    ->exists();
+
+                if ($taken) {
+                    throw new RuntimeException("Il CLLI {$create['clli']} è stato appena creato da qualcun altro. Ricarica il file e controlla di nuovo.");
+                }
+
+                $created[] = Decommissioning::create($create['payload'])->id;
+            }
+
+            return ['updated' => count($plan['updates']), 'created' => $created];
         });
+    }
+
+    private function canCreate(): bool
+    {
+        return $this->user->can('create', Decommissioning::class);
+    }
+
+    /**
+     * Motivo per cui un CLLI non trovato non può diventare un nuovo decommissioning; null se può.
+     *
+     * @param  array<string, list<int>>  $newRowsByCompact
+     */
+    private function whyCannotCreate(string $clli, int $rowNumber, array $newRowsByCompact): ?string
+    {
+        $existing = $this->allCllis();
+
+        if (isset($existing['exact'][$clli])) {
+            return 'Esiste già un decommissioning con questo CLLI, ma non è assegnato a te: non puoi modificarlo';
+        }
+
+        if (! $this->canCreate()) {
+            return 'CLLI non trovato (per crearne uno nuovo serve il permesso di creazione)';
+        }
+
+        $compact = $this->compactKey($clli);
+
+        if ($compact === '') {
+            return 'CLLI non valido: deve contenere almeno una lettera o una cifra';
+        }
+
+        if (isset($existing['compact'][$compact])) {
+            return "CLLI non trovato, ma esiste \"{$existing['compact'][$compact]}\" quasi uguale (cambiano solo spazi, trattini o punti). "
+                .'Se è lo stesso decommissioning, scrivi il CLLI esattamente così; non viene creato un doppione';
+        }
+
+        $similarRows = array_values(array_diff($newRowsByCompact[$compact] ?? [], [$rowNumber]));
+
+        if ($similarRows !== []) {
+            return 'CLLI quasi uguale a quello della riga '.implode(', ', $similarRows)
+                .' (cambiano solo spazi, trattini o punti): sembra lo stesso decommissioning scritto due volte, nessuna delle due righe viene applicata';
+        }
+
+        if (mb_strlen($clli) > 255) {
+            return 'CLLI troppo lungo (massimo 255 caratteri)';
+        }
+
+        return null;
+    }
+
+    /**
+     * Tutti i CLLI salvati, anche quelli che l'utente non vede: servono solo a non creare doppioni.
+     *
+     * @return array{exact: array<string, true>, compact: array<string, string>}
+     */
+    private function allCllis(): array
+    {
+        if ($this->allCllis !== null) {
+            return $this->allCllis;
+        }
+
+        $exact = [];
+        $compact = [];
+
+        foreach (Decommissioning::query()->whereNotNull('clli')->orderBy('id')->pluck('clli') as $clli) {
+            $key = $this->normalizeKey($clli);
+
+            if ($key === '') {
+                continue;
+            }
+
+            $exact[$key] = true;
+
+            if (($compactKey = $this->compactKey($key)) !== '') {
+                $compact[$compactKey] ??= $this->cleanClli($clli);
+            }
+        }
+
+        return $this->allCllis = ['exact' => $exact, 'compact' => $compact];
+    }
+
+    /**
+     * @param  array<int, mixed>  $row
+     * @param  array<int, string>  $columns
+     * @return array{0: array<string, mixed>, 1: list<string>}
+     */
+    private function parseRow(array $row, array $columns): array
+    {
+        $values = [];
+        $messages = [];
+
+        foreach ($columns as $index => $field) {
+            $raw = $row[$index] ?? null;
+
+            if ($this->isBlank($raw)) {
+                continue;
+            }
+
+            try {
+                $values[$field] = $this->parse($field, $raw);
+            } catch (RuntimeException $exception) {
+                $messages[] = $this->fields()[$field]['label'].': '.$exception->getMessage();
+            }
+        }
+
+        return [$values, $messages];
+    }
+
+    /**
+     * Nuovo decommissioning con le regole del form: stato predefinito, progettista di default per chi vede
+     * solo i propri record, importi dalle tariffe dell'impresa (salvo importi espliciti di chi gestisce la contabilità).
+     */
+    private function describeCreate(string $clli, array $values): array
+    {
+        $canEditFinance = $this->user->canEditDecommissioningFinance();
+        $payload = ['clli' => $clli] + $values;
+        $notes = [];
+
+        if (! array_key_exists('status', $payload)) {
+            $payload['status'] = 'Da Lavorare';
+            $notes['status'] = 'predefinito';
+        }
+
+        if (! array_key_exists('progettista_id', $payload) && ! $this->user->canViewAllDecommissionings()) {
+            $payload['progettista_id'] = $this->user->getKey();
+            $notes['progettista_id'] = 'sei tu';
+        }
+
+        $rates = $this->ratesFor(isset($values['company_id']) ? (int) $values['company_id'] : null);
+
+        foreach (array_keys(CompanyDecommissioningRate::ITEM_LABELS) as $index) {
+            $quantity = $values['qty_'.$index] ?? 0;
+            $rate = $rates[$index] ?? null;
+
+            foreach (['prog_amount_' => 'prog_price', 'ne_amount_' => 'ne_price'] as $prefix => $priceField) {
+                if ($canEditFinance && array_key_exists($prefix.$index, $values)) {
+                    continue;
+                }
+
+                $payload[$prefix.$index] = round((int) $quantity * (float) ($rate?->{$priceField} ?? 0), 2);
+                $notes[$prefix.$index] = 'calcolato';
+            }
+        }
+
+        $totProg = round(array_sum(array_map(fn ($field) => (float) $payload[$field], $this->progAmountFields())), 2);
+        $totNe = round(array_sum(array_map(fn ($field) => (float) $payload[$field], $this->neAmountFields())), 2);
+        $payload['tot_prog'] = $totProg;
+        $payload['tot_ne'] = $totNe;
+        $payload['agio'] = round($totNe - $totProg, 2);
+        $notes += ['tot_prog' => 'calcolato', 'tot_ne' => 'calcolato', 'agio' => 'calcolato'];
+
+        foreach (['pagata_prog', 'pagata_ne', 'val'] as $field) {
+            $payload[$field] ??= false;
+        }
+
+        $canViewFinance = $this->user->canViewDecommissioningFinance();
+        $fields = [];
+        $hiddenChanges = false;
+
+        foreach (array_keys($this->fields()) as $field) {
+            if (! array_key_exists($field, $payload)) {
+                continue;
+            }
+
+            $value = $payload[$field];
+            $fromFile = array_key_exists($field, $values);
+
+            // Si mostra ciò che arriva dal file e ciò che il sistema aggiunge davvero, non gli zeri e i NO di default
+            if (! $fromFile && ($value === null || $value === false || ($this->fields()[$field]['type'] === 'amount' && (float) $value == 0.0))) {
+                continue;
+            }
+
+            if ($this->isFinanceField($field) && ! $canViewFinance) {
+                $hiddenChanges = true;
+
+                continue;
+            }
+
+            $fields[] = [
+                'label' => $this->fields()[$field]['label'],
+                'value' => $this->display($field, $value),
+                'note' => $fromFile ? null : ($notes[$field] ?? null),
+            ];
+        }
+
+        return [
+            'comune' => isset($payload['comune_id']) ? $this->lookupName('comune', (int) $payload['comune_id']) : null,
+            'fields' => $fields,
+            'hiddenChanges' => $hiddenChanges,
+            'payload' => $payload,
+        ];
     }
 
     /**
@@ -823,6 +1046,22 @@ final class DecommissioningMassUpdate
 
     private function normalizeKey(?string $value): string
     {
-        return mb_strtoupper(preg_replace('/\s+/u', ' ', trim((string) $value)));
+        return mb_strtoupper($this->cleanClli((string) $value));
+    }
+
+    /**
+     * CLLI come va salvato: senza spazi ai bordi né spazi doppi, maiuscole e minuscole come scritte.
+     */
+    private function cleanClli(string $value): string
+    {
+        return preg_replace('/\s+/u', ' ', trim($value));
+    }
+
+    /**
+     * Solo lettere e cifre: "MI-ABC 01" e "miabc01" danno la stessa chiave.
+     */
+    private function compactKey(string $value): string
+    {
+        return preg_replace('/[^\p{L}\p{N}]+/u', '', $this->normalizeKey($value));
     }
 }

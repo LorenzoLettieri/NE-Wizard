@@ -10,7 +10,13 @@
         <div class="row justify-content-center">
             <div class="col-12 mt-3">
                 <h1 class="text-center mx-3">Import Excel Decommissioning</h1>
-                <p class="text-center text-muted">Modifica massiva dei decommissioning esistenti, identificati dal CLLI</p>
+                <p class="text-center text-muted">
+                    @can('create', \App\Models\Decommissioning::class)
+                        Aggiorna i decommissioning esistenti e crea quelli nuovi, riconosciuti dal CLLI
+                    @else
+                        Modifica massiva dei decommissioning esistenti, identificati dal CLLI
+                    @endcan
+                </p>
             </div>
             <livewire:decommissioning-import />
         </div>

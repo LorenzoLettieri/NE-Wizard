@@ -43,14 +43,20 @@ class DecommissioningStatsTest extends TestCase
             'progettista_id' => $firstDesigner->id,
             'status' => 'Fine Lavori',
             'tot_prog' => 125.50,
+            'tot_ne' => 200,
+            'agio' => 74.50,
             'pagata_prog' => true,
+            'pagata_ne' => true,
             'created_at' => Carbon::parse('2026-04-07 10:00:00'),
         ]);
         $this->createDecommissioning([
             'progettista_id' => $firstDesigner->id,
             'status' => 'Fine Lavori',
             'tot_prog' => 300,
+            'tot_ne' => 350,
+            'agio' => 50,
             'pagata_prog' => false,
+            'pagata_ne' => false,
             'created_at' => Carbon::parse('2026-04-08 10:00:00'),
         ]);
         $this->createDecommissioning([
@@ -82,11 +88,15 @@ class DecommissioningStatsTest extends TestCase
                     && $rows['Anna Deco']['completed_count'] === 2
                     && $rows['Anna Deco']['paid_prog_total'] === 125.50
                     && $rows['Anna Deco']['unpaid_prog_total'] === 300.0
+                    && $rows['Anna Deco']['paid_ne_total'] === 200.0
+                    && $rows['Anna Deco']['agio_total'] === 124.5
                     && $rows['Luca Zero']['in_progress_count'] === 0
                     && $rows['Luca Zero']['suspended_count'] === 0
                     && $rows['Luca Zero']['completed_count'] === 0
                     && $rows['Luca Zero']['paid_prog_total'] === 0.0
-                    && $rows['Luca Zero']['unpaid_prog_total'] === 0.0;
+                    && $rows['Luca Zero']['unpaid_prog_total'] === 0.0
+                    && $rows['Luca Zero']['paid_ne_total'] === 0.0
+                    && $rows['Luca Zero']['agio_total'] === 0.0;
             });
     }
 

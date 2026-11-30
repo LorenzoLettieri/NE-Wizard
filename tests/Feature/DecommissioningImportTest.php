@@ -72,7 +72,7 @@ class DecommissioningImportTest extends TestCase
         $this->assertSame(['Stato', 'Permesso Ente', 'Data IL', 'Pagata NE'], $labels);
         $this->assertSame('Da Lavorare', $record->fresh()->status, 'L\'analisi non deve scrivere');
 
-        $this->assertSame(1, $service->apply($plan));
+        $this->assertSame(['updated' => 1, 'created' => []], $service->apply($plan));
 
         $record->refresh();
         $this->assertSame('Fine Lavori', $record->status);
@@ -220,7 +220,7 @@ class DecommissioningImportTest extends TestCase
         $plan = (new DecommissioningMassUpdate($user))->analyze($path);
 
         $this->assertSame(['MINE'], array_column($plan['updates'], 'clli'));
-        $this->assertSame('CLLI non trovato', $plan['errors'][0]['messages'][0]);
+        $this->assertStringContainsString('non è assegnato a te', $plan['errors'][0]['messages'][0]);
         $this->assertSame('Da Lavorare', $other->fresh()->status);
     }
 
@@ -313,6 +313,192 @@ class DecommissioningImportTest extends TestCase
         $this->assertSame('C', $record->fresh()->permesso_ente);
     }
 
+    public function test_unknown_clli_becomes_a_new_record_only_when_asked(): void
+    {
+        $user = $this->importer(create: true, finance: true);
+        $company = Company::create(['name' => 'Impresa Nuovi']);
+        CompanyDecommissioningRate::create(['company_id' => $company->id, 'item_index' => 1, 'prog_price' => 10, 'ne_price' => 15]);
+        $existing = Decommissioning::create(['clli' => 'OLD01', 'status' => 'Da Lavorare']);
+
+        $path = $this->xlsx([
+            ['CLLI', 'Stato', 'Impresa', CompanyDecommissioningRate::ITEM_LABELS[1], 'Permesso Ente', 'Pagata NE'],
+            ['OLD01', 'Sospeso', null, null, null, null],
+            ['  new  01 ', null, 'impresa nuovi', 2, 'Ente X', 'SI'],
+        ]);
+
+        $service = new DecommissioningMassUpdate($user);
+        $plan = $service->analyze($path);
+
+        $this->assertSame([], $plan['errors']);
+        $this->assertSame(['OLD01'], array_column($plan['updates'], 'clli'));
+        $this->assertSame(['new 01'], array_column($plan['creates'], 'clli'));
+        $this->assertSame(1, Decommissioning::count(), 'L\'analisi non deve creare nulla');
+
+        $fields = collect($plan['creates'][0]['fields'])->keyBy('label');
+        $this->assertSame('predefinito', $fields['Stato']['note']);
+        $this->assertSame('Impresa Nuovi', $fields['Impresa']['value']);
+        $this->assertSame('calcolato', $fields['Prog 1.0']['note']);
+
+        // Senza la scelta esplicita i nuovi non si creano
+        $this->assertSame(['updated' => 1, 'created' => []], $service->apply($plan));
+        $this->assertNull(Decommissioning::where('clli', 'new 01')->first());
+        $this->assertSame('Sospeso', $existing->fresh()->status);
+
+        $result = (new DecommissioningMassUpdate($user))->apply((new DecommissioningMassUpdate($user))->analyze($path), createNew: true);
+        $this->assertSame(0, $result['updated'], 'OLD01 è già allineato');
+        $this->assertCount(1, $result['created']);
+
+        $created = Decommissioning::findOrFail($result['created'][0]);
+        $this->assertSame('new 01', $created->clli);
+        $this->assertSame('Da Lavorare', $created->status);
+        $this->assertSame($company->id, $created->company_id);
+        $this->assertSame('Ente X', $created->permesso_ente);
+        $this->assertSame(2, $created->qty_1);
+        $this->assertEquals(20, $created->prog_amount_1);
+        $this->assertEquals(30, $created->ne_amount_1);
+        $this->assertEquals(10, $created->agio);
+        $this->assertTrue($created->pagata_ne);
+        $this->assertFalse($created->pagata_prog);
+        $this->assertFalse($created->val);
+        $this->assertNull($created->progettista_id);
+    }
+
+    public function test_unknown_clli_without_create_permission_is_rejected(): void
+    {
+        $path = $this->xlsx([['CLLI', 'Stato'], ['NOPE01', 'Sospeso']]);
+
+        $plan = (new DecommissioningMassUpdate($this->importer()))->analyze($path);
+
+        $this->assertFalse($plan['canCreate']);
+        $this->assertSame([], $plan['creates']);
+        $this->assertStringContainsString('permesso di creazione', $plan['errors'][0]['messages'][0]);
+    }
+
+    public function test_near_duplicate_cllis_are_never_created(): void
+    {
+        $user = $this->importer(create: true);
+        Decommissioning::create(['clli' => 'MI-ABC 01', 'status' => 'Da Lavorare']);
+
+        $path = $this->xlsx([
+            ['CLLI', 'Stato'],
+            ['miabc01', 'Sospeso'],
+            ['TO.X1', 'Sospeso'],
+            ['to x1', 'Sospeso'],
+            ['---', 'Sospeso'],
+            ['GOOD01', 'Sospeso'],
+        ]);
+
+        $plan = (new DecommissioningMassUpdate($user))->analyze($path);
+
+        $this->assertSame(['GOOD01'], array_column($plan['creates'], 'clli'));
+
+        $errors = collect($plan['errors'])->keyBy('row');
+        $this->assertStringContainsString('"MI-ABC 01" quasi uguale', $errors[2]['messages'][0]);
+        $this->assertStringContainsString('riga 4', $errors[3]['messages'][0]);
+        $this->assertStringContainsString('riga 3', $errors[4]['messages'][0]);
+        $this->assertStringContainsString('almeno una lettera', $errors[5]['messages'][0]);
+    }
+
+    public function test_restricted_user_cannot_duplicate_hidden_records_and_owns_new_ones(): void
+    {
+        $user = $this->importer(viewAll: false, create: true);
+        Decommissioning::create(['clli' => 'HIDDEN', 'status' => 'Da Lavorare']);
+
+        $path = $this->xlsx([
+            ['CLLI', 'Stato'],
+            ['hidden', 'Sospeso'],
+            ['MYNEW', 'Sospeso'],
+        ]);
+
+        $service = new DecommissioningMassUpdate($user);
+        $plan = $service->analyze($path);
+
+        $this->assertStringContainsString('non è assegnato a te', $plan['errors'][0]['messages'][0]);
+        $this->assertSame(['MYNEW'], array_column($plan['creates'], 'clli'));
+
+        $result = $service->apply($plan, createNew: true);
+
+        $this->assertSame($user->id, Decommissioning::findOrFail($result['created'][0])->progettista_id);
+        $this->assertSame(1, Decommissioning::where('clli', 'HIDDEN')->count());
+    }
+
+    public function test_livewire_requires_an_explicit_choice_for_new_cllis(): void
+    {
+        $user = $this->importer(create: true);
+        $record = Decommissioning::create(['clli' => 'KEEP01', 'status' => 'Da Lavorare']);
+
+        $component = Livewire::actingAs($user)
+            ->test(DecommissioningImport::class)
+            ->set('file', $this->upload([['CLLI', 'Stato'], ['KEEP01', 'Sospeso'], ['BRAND01', 'Sospeso']]))
+            ->call('analyze')
+            ->assertSee('BRAND01')
+            ->assertSee('Cosa vuoi fare?')
+            ->assertSet('newRecords', null);
+
+        $this->assertArrayNotHasKey('payload', $component->get('preview')['creates'][0]);
+
+        // Nessuna scelta: non si salva nulla
+        $component->call('apply')
+            ->assertSet('resultMessage', null)
+            ->assertSee('scegli se creare o no i nuovi CLLI');
+        $this->assertSame('Da Lavorare', $record->fresh()->status);
+
+        $component->set('newRecords', 'create')
+            ->call('apply')
+            ->assertSet('resultMessage', '1 decommissioning aggiornato e 1 nuovo decommissioning creato.');
+
+        $this->assertSame('Sospeso', $record->fresh()->status);
+        $this->assertSame('Sospeso', Decommissioning::where('clli', 'BRAND01')->value('status'));
+    }
+
+    public function test_livewire_skip_choice_saves_only_existing_records(): void
+    {
+        $user = $this->importer(create: true);
+        Decommissioning::create(['clli' => 'KEEP02', 'status' => 'Da Lavorare']);
+
+        Livewire::actingAs($user)
+            ->test(DecommissioningImport::class)
+            ->set('file', $this->upload([['CLLI', 'Stato'], ['KEEP02', 'Sospeso'], ['TYPO02', 'Sospeso']]))
+            ->call('analyze')
+            ->set('newRecords', 'skip')
+            ->call('apply')
+            ->assertSet('resultMessage', '1 decommissioning aggiornato.');
+
+        $this->assertNull(Decommissioning::where('clli', 'TYPO02')->first());
+
+        // Solo CLLI nuovi e scelta "no": nulla da salvare
+        Livewire::actingAs($user)
+            ->test(DecommissioningImport::class)
+            ->set('file', $this->upload([['CLLI', 'Stato'], ['ONLYNEW', 'Sospeso']]))
+            ->call('analyze')
+            ->set('newRecords', 'skip')
+            ->call('apply')
+            ->assertSet('resultMessage', null)
+            ->assertSee('Non c&#039;è nulla da salvare', false);
+
+        $this->assertNull(Decommissioning::where('clli', 'ONLYNEW')->first());
+    }
+
+    public function test_livewire_does_not_create_a_clli_that_appeared_after_preview(): void
+    {
+        $user = $this->importer(create: true);
+
+        $component = Livewire::actingAs($user)
+            ->test(DecommissioningImport::class)
+            ->set('file', $this->upload([['CLLI', 'Stato'], ['RACE02', 'Sospeso']]))
+            ->call('analyze')
+            ->set('newRecords', 'create');
+
+        Decommissioning::create(['clli' => 'RACE02', 'status' => 'Da Lavorare']);
+
+        $component->call('apply')
+            ->assertSet('resultMessage', null)
+            ->assertSet('newRecords', null)
+            ->assertSee('I dati sono cambiati');
+
+        $this->assertSame(1, Decommissioning::where('clli', 'RACE02')->count());
+    }
+
     public function test_import_requires_dedicated_permission(): void
     {
         $editor = $this->userWithPermissions([P::DECO_ACCESS, P::DECO_VIEW_ALL, P::DECO_EDIT]);
@@ -331,9 +517,13 @@ class DecommissioningImportTest extends TestCase
         );
     }
 
-    private function importer(bool $finance = false, bool $viewAll = true): User
+    private function importer(bool $finance = false, bool $viewAll = true, bool $create = false): User
     {
         $permissions = [P::DECO_ACCESS, P::DECO_EDIT, P::DECO_IMPORT];
+
+        if ($create) {
+            $permissions[] = P::DECO_CREATE;
+        }
 
         if ($viewAll) {
             $permissions[] = P::DECO_VIEW_ALL;

@@ -114,8 +114,10 @@ class DecommissioningStats extends Component
             'designer_id' => $designer->id,
             'designer_name' => $designer->name,
             ...$this->statusCounts($decommissionings),
-            'paid_prog_total' => $this->sumProgTotal($completed->where('pagata_prog', true)),
-            'unpaid_prog_total' => $this->sumProgTotal($completed->where('pagata_prog', false)),
+            'paid_prog_total' => $this->sumAmount($completed->where('pagata_prog', true), 'tot_prog'),
+            'unpaid_prog_total' => $this->sumAmount($completed->where('pagata_prog', false), 'tot_prog'),
+            'paid_ne_total' => $this->sumAmount($completed->where('pagata_ne', true), 'tot_ne'),
+            'agio_total' => $this->sumAmount($completed, 'agio'),
         ];
     }
 
@@ -130,9 +132,9 @@ class DecommissioningStats extends Component
         return $counts;
     }
 
-    private function sumProgTotal(Collection $decommissionings): float
+    private function sumAmount(Collection $decommissionings, string $field): float
     {
-        return round((float) $decommissionings->sum(fn (Decommissioning $decommissioning) => (float) ($decommissioning->tot_prog ?? 0)), 2);
+        return round((float) $decommissionings->sum(fn (Decommissioning $decommissioning) => (float) ($decommissioning->{$field} ?? 0)), 2);
     }
 
     private function buildSummary(array $rows): array
@@ -143,6 +145,8 @@ class DecommissioningStats extends Component
             'completed_count' => array_sum(array_column($rows, 'completed_count')),
             'paid_prog_total' => round(array_sum(array_column($rows, 'paid_prog_total')), 2),
             'unpaid_prog_total' => round(array_sum(array_column($rows, 'unpaid_prog_total')), 2),
+            'paid_ne_total' => round(array_sum(array_column($rows, 'paid_ne_total')), 2),
+            'agio_total' => round(array_sum(array_column($rows, 'agio_total')), 2),
         ];
     }
 }
