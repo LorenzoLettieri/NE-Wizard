@@ -19,6 +19,8 @@ class Decommissioning extends Model
         'permesso_ente',
         'fl_permesso',
         'note_permesso',
+        'note_progetto',
+        'rework',
         'progettista_id',
         'status',
         'data_il',
@@ -77,6 +79,7 @@ class Decommissioning extends Model
         'pagata_prog' => 'boolean',
         'pagata_ne' => 'boolean',
         'val' => 'boolean',
+        'rework' => 'boolean',
     ];
 
     public function central(): BelongsTo

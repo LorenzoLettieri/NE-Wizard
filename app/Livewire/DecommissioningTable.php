@@ -76,6 +76,10 @@ class DecommissioningTable extends DataTableComponent
                 ])
                 ->filter(fn (Builder $builder, string $value) => $builder->where('status', $value)),
 
+            SelectFilter::make('Rework', 'rework')
+                ->options(['' => 'Tutti', '1' => 'SI', '0' => 'NO'])
+                ->filter(fn (Builder $builder, string $value) => $builder->where('rework', $value)),
+
             TextFilter::make('CLLI', 'clli')
                 ->filter(fn (Builder $builder, string $value) => $builder->where('clli', 'like', "%{$value}%")),
 
@@ -154,6 +158,11 @@ class DecommissioningTable extends DataTableComponent
                 ->html()
                 ->sortable()
                 ->secondaryHeaderFilter('status'),
+
+            Column::make('Rework', 'rework')
+                ->format(fn ($value) => $value ? 'SI' : 'NO')
+                ->sortable()
+                ->secondaryHeaderFilter('rework'),
 
             Column::make('CLLI', 'clli')
                 ->sortable()

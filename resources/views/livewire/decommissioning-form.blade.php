@@ -47,6 +47,7 @@
                         <li class="list-group-item d-flex justify-content-between"><span>Stato</span><span class="badge {{ $status === 'Annullato' ? 'text-bg-danger' : 'bg-primary' }}">{{ $status ?? 'Da Lavorare' }}</span></li>
                         <li class="list-group-item d-flex justify-content-between"><span>Data IL</span><strong>{{ $data_il ? \Carbon\Carbon::parse($data_il)->format('d/m/Y') : '-' }}</strong></li>
                         <li class="list-group-item d-flex justify-content-between"><span>Data FL</span><strong>{{ $data_fl ? \Carbon\Carbon::parse($data_fl)->format('d/m/Y') : '-' }}</strong></li>
+                        <li class="list-group-item d-flex justify-content-between"><span>Rework</span><strong>{{ $rework === '1' ? 'SI' : 'NO' }}</strong></li>
                         @can('deco.finance.view')
                             <li class="list-group-item d-flex justify-content-between align-items-center"><span>Val</span>
                                 @if ($val === '1')
@@ -76,6 +77,11 @@
                 <div class="col-12">
                     <h6 class="text-muted text-uppercase small fw-bold border-bottom pb-2">Note Permesso</h6>
                     <div class="p-3 border rounded">{{ $note_permesso ?: 'Nessuna nota disponibile.' }}</div>
+                </div>
+
+                <div class="col-12">
+                    <h6 class="text-muted text-uppercase small fw-bold border-bottom pb-2">Note Progetto</h6>
+                    <div class="p-3 border rounded">{{ $note_progetto ?: 'Nessuna nota disponibile.' }}</div>
                 </div>
 
                 <div class="col-12">
@@ -218,8 +224,15 @@
                         </div>
                     </div>
 
-                    @if (auth()->user()->canEditDecommissioningFinance())
-                        <div class="row g-3 mb-4">
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-4">
+                            <label class="form-label">Rework</label>
+                            <select class="form-select shadow-sm" wire:model="rework">
+                                <option value="0">NO</option>
+                                <option value="1">SI</option>
+                            </select>
+                        </div>
+                        @if (auth()->user()->canEditDecommissioningFinance())
                             <div class="col-md-4">
                                 <label class="form-label">Val</label>
                                 <select class="form-select shadow-sm" wire:model="val">
@@ -227,13 +240,17 @@
                                     <option value="1">Vero</option>
                                 </select>
                             </div>
-                        </div>
-                    @endif
+                        @endif
+                    </div>
 
                     <div class="row g-3 mb-4">
                         <div class="col-12">
                             <label class="form-label">Note Permesso</label>
                             <textarea class="form-control shadow-sm" rows="4" wire:model="note_permesso" placeholder="Inserisci note operative o amministrative..."></textarea>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Note Progetto</label>
+                            <textarea class="form-control shadow-sm" rows="4" wire:model="note_progetto" placeholder="Inserisci note di progetto..."></textarea>
                         </div>
                     </div>
 

@@ -40,6 +40,8 @@ class DecommissioningForm extends Component
     public $permesso_ente;
     public $fl_permesso;
     public $note_permesso;
+    public $note_progetto;
+    public $rework = '0';
     public $progettista_id;
     public $status = 'Da Lavorare';
     public $data_il;
@@ -176,6 +178,8 @@ class DecommissioningForm extends Component
             'permesso_ente' => 'nullable|string|max:255',
             'fl_permesso' => 'nullable|date',
             'note_permesso' => 'nullable|string',
+            'note_progetto' => 'nullable|string',
+            'rework' => 'nullable|in:0,1',
             'status' => ['required', Rule::in(Decommissioning::STATUSES)],
             'data_il' => 'nullable|date',
             'data_fl' => 'nullable|date',
@@ -233,6 +237,8 @@ class DecommissioningForm extends Component
             'permesso_ente' => $this->emptyToNull($this->permesso_ente),
             'fl_permesso' => $this->emptyToNull($this->fl_permesso),
             'note_permesso' => $this->emptyToNull($this->note_permesso),
+            'note_progetto' => $this->emptyToNull($this->note_progetto),
+            'rework' => $this->stringToBool($this->rework),
             'status' => $this->status ?: 'Da Lavorare',
             'data_il' => $this->emptyToNull($this->data_il),
             'data_fl' => $this->emptyToNull($this->data_fl),
@@ -323,6 +329,8 @@ class DecommissioningForm extends Component
         $this->permesso_ente = $decommissioning->permesso_ente;
         $this->fl_permesso = $decommissioning->fl_permesso ? Carbon::parse($decommissioning->fl_permesso)->format('Y-m-d') : null;
         $this->note_permesso = $decommissioning->note_permesso;
+        $this->note_progetto = $decommissioning->note_progetto;
+        $this->rework = $this->boolToString($decommissioning->rework);
         $this->status = $decommissioning->status ?: 'Da Lavorare';
         $this->data_il = $decommissioning->data_il ? Carbon::parse($decommissioning->data_il)->format('Y-m-d') : null;
         $this->data_fl = $decommissioning->data_fl ? Carbon::parse($decommissioning->data_fl)->format('Y-m-d') : null;
