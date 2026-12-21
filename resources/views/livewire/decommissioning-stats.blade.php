@@ -108,6 +108,7 @@
                             <th class="text-end">In Lavorazione</th>
                             <th class="text-end">Sospesi</th>
                             <th class="text-end">Fine Lavori</th>
+                            <th class="text-end">Rework</th>
                             <th class="text-end">Prog pagato</th>
                             <th class="text-end">Prog da pagare</th>
                             <th class="text-end">Pagato NE</th>
@@ -121,6 +122,7 @@
                                 <td class="text-end">{{ $row['in_progress_count'] }}</td>
                                 <td class="text-end">{{ $row['suspended_count'] }}</td>
                                 <td class="text-end">{{ $row['completed_count'] }}</td>
+                                <td class="text-end">{{ $row['rework_count'] }}</td>
                                 <td class="text-end">{{ number_format($row['paid_prog_total'], 2, ',', '.') }} &euro;</td>
                                 <td class="text-end">{{ number_format($row['unpaid_prog_total'], 2, ',', '.') }} &euro;</td>
                                 <td class="text-end">{{ number_format($row['paid_ne_total'], 2, ',', '.') }} &euro;</td>
@@ -128,7 +130,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="8" class="text-center text-muted py-4">
+                                <td colspan="9" class="text-center text-muted py-4">
                                     Nessun progettista Deco trovato.
                                 </td>
                             </tr>

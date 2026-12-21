@@ -114,6 +114,7 @@ class DecommissioningStats extends Component
             'designer_id' => $designer->id,
             'designer_name' => $designer->name,
             ...$this->statusCounts($decommissionings),
+            'rework_count' => $decommissionings->where('rework', true)->count(),
             'paid_prog_total' => $this->sumAmount($completed->where('pagata_prog', true), 'tot_prog'),
             'unpaid_prog_total' => $this->sumAmount($completed->where('pagata_prog', false), 'tot_prog'),
             'paid_ne_total' => $this->sumAmount($completed->where('pagata_ne', true), 'tot_ne'),
