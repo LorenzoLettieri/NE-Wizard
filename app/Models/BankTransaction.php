@@ -12,6 +12,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class BankTransaction extends Model
 {
+    /** Tutto ciò a cui un movimento può essere collegato: serve per dire a cosa corrisponde */
+    public const LINKS = ['payments.due.invoice', 'transfer'];
+
     protected $fillable = [
         'bank_account_id',
         'bank_statement_id',
@@ -65,6 +68,20 @@ class BankTransaction extends Model
     public function scopeOutgoing(Builder $query): Builder
     {
         return $query->where('bank_transactions.amount', '<', 0);
+    }
+
+    /** Movimenti che corrispondono a una fattura o a un bonifico */
+    public function scopeLinked(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $links) => $links->has('payments')->orHas('transfer'));
+    }
+
+    /** Movimenti ancora senza un corrispondente. I giri tra conti propri non ne hanno bisogno */
+    public function scopeUnlinked(Builder $query): Builder
+    {
+        return $query->where('bank_transactions.is_internal_transfer', false)
+            ->doesntHave('payments')
+            ->doesntHave('transfer');
     }
 
     public function cents(): int

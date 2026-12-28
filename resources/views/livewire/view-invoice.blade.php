@@ -69,6 +69,8 @@
                                                 {{ $payment->paid_on?->format('d/m/Y') ?? 'Data sconosciuta' }}: {{ Cents::format(Cents::from($payment->amount)) }}
                                                 @if ($payment->isCreditNote())
                                                     <span class="text-body-secondary">(nota di credito {{ $payment->creditNote?->number }})</span>
+                                                @elseif ($payment->isFromBank())
+                                                    <span class="text-body-secondary">(dalla banca)</span>
                                                 @endif
                                             </div>
                                         @empty

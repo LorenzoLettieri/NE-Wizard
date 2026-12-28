@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Decommissioning;
 use App\Models\Gbx;
+use App\Models\BankTransfer;
 use App\Models\Invoice;
 use App\Models\Media;
 use App\Models\PermessoEnte;
@@ -79,6 +80,7 @@ class MediaDownloadController extends Controller
             $mediable instanceof PermessoEnte => $user->can('view', $mediable),
             $mediable instanceof Decommissioning => $user->can('view', $mediable),
             $mediable instanceof Invoice => $user->can('view', $mediable),
+            $mediable instanceof BankTransfer => $user->can('view', $mediable),
             default => false,
         };
 

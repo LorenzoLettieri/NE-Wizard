@@ -16,7 +16,7 @@ trait BuildsTreasury
     /** IBAN di esempio, formalmente validi */
     protected const IBAN = 'IT60X0542811101000000123456';
 
-    protected const OTHER_IBAN = 'IT28W8000000292100645211151';
+    protected const OTHER_IBAN = 'IT51X0300203280000400162854';
 
     protected function account(string $name = 'Conto Prova', array $attributes = []): BankAccount
     {

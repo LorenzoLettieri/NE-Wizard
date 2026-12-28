@@ -23,10 +23,12 @@
                             {{ Cents::format(Cents::from($payment->amount)) }}
                             <span class="text-body-secondary">
                                 {{ $payment->paid_on ? 'il '.$payment->paid_on->format('d/m/Y') : 'data sconosciuta' }}
-                                @if ($payment->isCreditNote()) · nota di credito {{ $payment->creditNote?->number }} @elseif ($payment->user) · {{ $payment->user->name }} @endif
+                                @if ($payment->isCreditNote()) · nota di credito {{ $payment->creditNote?->number }} @elseif ($payment->isFromBank()) · dalla banca @elseif ($payment->user) · {{ $payment->user->name }} @endif
                             </span>
                         </span>
-                        <button type="button" class="btn btn-sm btn-outline-danger" wire:click="removePayment({{ $payment->id }})" wire:confirm="Annullare questo pagamento?">Annulla</button>
+                        @unless ($payment->isFromBank())
+                            <button type="button" class="btn btn-sm btn-outline-danger" wire:click="removePayment({{ $payment->id }})" wire:confirm="Annullare questo pagamento?">Annulla</button>
+                        @endunless
                     </li>
                 @empty
                     <li class="list-group-item text-body-secondary">Nessun pagamento.</li>

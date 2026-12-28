@@ -4,9 +4,19 @@
             <div class="col-12 mt-3">
                 <h1 class="text-center">Impostazioni fatturazione</h1>
             </div>
-            <div class="col-12 col-lg-8 my-3">
-                <livewire:billing-settings-form></livewire:billing-settings-form>
-            </div>
+            @if (auth()->user()->canEditInvoices())
+                <div class="col-12 col-lg-8 my-3">
+                    <livewire:billing-settings-form></livewire:billing-settings-form>
+                </div>
+            @endif
+            @if (auth()->user()->canEditTreasury())
+                <div class="col-12 col-lg-8 my-3">
+                    <livewire:bank-accounts-manager></livewire:bank-accounts-manager>
+                </div>
+                <div class="col-12 col-lg-8 my-3">
+                    <livewire:expense-categories-manager></livewire:expense-categories-manager>
+                </div>
+            @endif
         </div>
     </div>
 </x-layout>

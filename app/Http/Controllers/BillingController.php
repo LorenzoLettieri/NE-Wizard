@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\BillingContact;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
 class BillingController extends Controller
@@ -28,8 +29,10 @@ class BillingController extends Controller
         return back()->with('success', 'Contatto eliminato con successo!');
     }
 
-    public function settings()
+    public function settings(Request $request)
     {
+        abort_unless($request->user()->canManageBillingSettings(), 403);
+
         return view('billing.settings');
     }
 }

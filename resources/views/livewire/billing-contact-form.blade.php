@@ -24,6 +24,11 @@
                 <x-billing.field name="country" label="Nazione" class="col-md-3" maxlength="2" />
                 <x-billing.field name="pec" label="PEC" type="email" class="col-md-6" />
                 <x-billing.field name="phone" label="Telefono" class="col-md-6" maxlength="50" />
+                @if (auth()->user()->canEditTreasury())
+                    <x-billing.field name="iban" label="IBAN" class="col-12" maxlength="42" autocomplete="off" />
+                @elseif (auth()->user()->canViewTreasury() && $iban)
+                    <div class="col-12"><div class="form-label">IBAN</div><div class="fw-semibold">{{ $iban }}</div></div>
+                @endif
                 <x-billing.field name="company_id" label="Impresa di NEwizard" class="col-12">
                     <x-tom-select model="company_id" :options="$companies" placeholder="-- Nessuna --" />
                     <div class="form-text">Collega il contatto all'impresa usata nelle lavorazioni, se è la stessa.</div>

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\InvoiceController;
+use App\Http\Controllers\TreasuryController;
 use App\Http\Controllers\OperatorController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\DecommissioningController;
@@ -120,7 +121,17 @@ Route::middleware(['auth', 'permission:fatture.access'])->group(function () {
     Route::get('/fatture/scadenze', [InvoiceController::class, 'dues'])->name('fatture.scadenze');
     Route::get('/fatture/contatti', [BillingController::class, 'contacts'])->name('fatture.contatti');
     Route::delete('/fatture/contatti/{contact}', [BillingController::class, 'deleteContact'])->name('fatture.contatti.delete')->middleware('permission:fatture.delete');
-    Route::get('/fatture/impostazioni', [BillingController::class, 'settings'])->name('fatture.impostazioni')->middleware('permission:fatture.edit');
+    Route::get('/fatture/impostazioni', [BillingController::class, 'settings'])->name('fatture.impostazioni')->middleware('permission:fatture.edit|tesoreria.edit');
+});
+
+// Tesoreria: i movimenti bancari mostrano anche gli stipendi, quindi serve un permesso a parte
+Route::middleware(['auth', 'permission:fatture.access', 'permission:tesoreria.access'])->group(function () {
+    Route::get('/tesoreria/movimenti', [TreasuryController::class, 'transactions'])->name('tesoreria.movimenti');
+    Route::get('/tesoreria/import', [TreasuryController::class, 'import'])->name('tesoreria.import')->middleware('permission:tesoreria.edit');
+    Route::get('/tesoreria/bonifici', [TreasuryController::class, 'transfers'])->name('tesoreria.bonifici');
+    Route::get('/tesoreria/bonifici/create', [TreasuryController::class, 'createTransfer'])->name('tesoreria.bonifici.create')->middleware('permission:tesoreria.edit');
+    Route::get('/tesoreria/bonifici/edit/{transfer}', [TreasuryController::class, 'editTransfer'])->name('tesoreria.bonifici.edit')->middleware('permission:tesoreria.edit');
+    Route::delete('/tesoreria/bonifici/{transfer}', [TreasuryController::class, 'deleteTransfer'])->name('tesoreria.bonifici.delete')->middleware('permission:tesoreria.edit');
 });
 
 // Il report mostra i totali pagati/da pagare: serve anche la visione della contabilità

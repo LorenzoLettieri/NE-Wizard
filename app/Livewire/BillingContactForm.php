@@ -8,6 +8,8 @@ use App\Models\BillingContact;
 use App\Models\Company;
 use App\Models\User;
 use App\Rules\ItalianVatNumber;
+use App\Rules\ValidIban;
+use App\Support\Billing\Iban;
 use App\Support\Billing\TaxIds;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
@@ -58,6 +60,9 @@ class BillingContactForm extends Component
 
     public $company_id;
 
+    /** Resta vuoto per chi non ha la tesoreria: l'IBAN non deve arrivare al browser */
+    public $iban;
+
     protected function canAccessComponent(User $user): bool
     {
         return $user->can('create', BillingContact::class);
@@ -67,7 +72,7 @@ class BillingContactForm extends Component
     public function create(string $role = 'cliente'): void
     {
         $this->resetValidation();
-        $this->reset(['contactId', ...self::FIELDS]);
+        $this->reset(['contactId', 'iban', ...self::FIELDS]);
         $this->role = isset(BillingContact::ROLES[$role]) ? $role : 'cliente';
     }
 
@@ -80,6 +85,7 @@ class BillingContactForm extends Component
         $this->resetValidation();
         $this->contactId = $contact->id;
         $this->fill($contact->only(self::FIELDS));
+        $this->iban = auth()->user()->canViewTreasury() ? (Iban::format($contact->iban) ?: null) : null;
     }
 
     public function save(): void
@@ -92,8 +98,15 @@ class BillingContactForm extends Component
         $this->country = strtoupper(trim((string) $this->country)) ?: 'IT';
         $this->province = strtoupper(trim((string) $this->province)) ?: null;
         $this->company_id = $this->company_id ?: null;
+        $this->iban = Iban::normalize($this->iban);
+        $data = $this->validate();
 
-        $contact->fill($this->validate())->save();
+        // Cambiare un IBAN sposta denaro: serve la modifica della tesoreria, non basta quella dei contatti
+        if (! auth()->user()->canEditTreasury()) {
+            unset($data['iban']);
+        }
+
+        $contact->fill($data)->save();
 
         $this->contactId = $contact->id;
         $this->dispatch('billing-contact-saved', id: $contact->id);
@@ -120,6 +133,7 @@ class BillingContactForm extends Component
             'phone' => ['nullable', 'string', 'max:50'],
             'notes' => ['nullable', 'string', 'max:5000'],
             'company_id' => ['nullable', 'integer', 'exists:companies,id'],
+            'iban' => ['nullable', new ValidIban],
         ];
     }
 
