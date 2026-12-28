@@ -31,6 +31,20 @@ final class Cents
         return $parts[1] === '-' ? -$cents : $cents;
     }
 
+    /** Come from(), ma null per ciò che non è un importo: serve ai form durante la compilazione */
+    public static function tryFrom(mixed $amount): ?int
+    {
+        if ($amount === null || $amount === '' || ! is_scalar($amount) || is_bool($amount)) {
+            return null;
+        }
+
+        try {
+            return self::from($amount);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+    }
+
     public static function toDecimal(int $cents): string
     {
         return ($cents < 0 ? '-' : '').intdiv(abs($cents), 100).'.'.str_pad((string) (abs($cents) % 100), 2, '0', STR_PAD_LEFT);

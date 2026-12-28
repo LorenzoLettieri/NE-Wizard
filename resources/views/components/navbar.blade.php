@@ -26,6 +26,7 @@
                     $canPermessi = $navUser->can('permessi.access');
                     $canGbx = $navUser->can('gbx.access');
                     $canDeco = $navUser->can('deco.access');
+                    $canInvoices = $navUser->canAccessInvoices();
                 @endphp
                 @if ($canManageUsers || $canManageTimesheets || $canBaseTables)
                 <li class="nav-item dropdown">
@@ -89,6 +90,21 @@
                         <li class="nav-item">
                             <a class="dropdown-item" href="{{route('decommissionings.table')}}">Tabella Decommissioning</a>
                         </li>
+                        @endif
+                    </ul>
+                </li>
+                @endif
+                @if ($canInvoices)
+                <li class="nav-item dropdown">
+                    <a class="nav-link active dropdown-toggle" href="#" id="navbarBillingDropdown" role="button"
+                        data-bs-toggle="dropdown" aria-expanded="false">
+                        Fatturazione
+                    </a>
+                    <ul class="dropdown-menu" aria-labelledby="navbarBillingDropdown">
+                        <li><a class="dropdown-item" href="{{route('fatture.table')}}">Fatture</a></li>
+                        <li><a class="dropdown-item" href="{{route('fatture.contatti')}}">Rubrica</a></li>
+                        @if ($navUser->canEditInvoices())
+                        <li><a class="dropdown-item" href="{{route('fatture.impostazioni')}}">Impostazioni</a></li>
                         @endif
                     </ul>
                 </li>

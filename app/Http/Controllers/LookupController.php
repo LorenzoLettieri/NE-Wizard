@@ -2,23 +2,33 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\BillingContact;
 use App\Models\Central;
 use App\Models\Comune;
+use App\Support\Authorization\PermissionCatalog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
-// Ricerca per le select con migliaia di voci (centrali, comuni): i form non stampano più tutte le opzioni
+// Ricerca per le select con molte voci (centrali, comuni, contatti): i form non stampano più tutte le opzioni
 class LookupController extends Controller
 {
     public const SOURCES = [
         'centrals' => [Central::class, 'central'],
         'comuni' => [Comune::class, 'name'],
+        'billing-contacts' => [BillingContact::class, 'name'],
+    ];
+
+    /** Elenchi riservati: gli altri sono dati di base visibili a chiunque abbia un account */
+    private const PERMISSIONS = [
+        'billing-contacts' => PermissionCatalog::FATTURE_ACCESS,
     ];
 
     private const MAX_RESULTS = 50;
 
     public function __invoke(Request $request, string $type): JsonResponse
     {
+        abort_if(isset(self::PERMISSIONS[$type]) && ! $request->user()->can(self::PERMISSIONS[$type]), 403);
+
         [$modelClass, $labelColumn] = self::SOURCES[$type];
 
         $validated = $request->validate([

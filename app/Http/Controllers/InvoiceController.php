@@ -1,0 +1,39 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Invoice;
+use App\Services\Billing\InvoiceWriter;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Gate;
+
+class InvoiceController extends Controller
+{
+    public function index()
+    {
+        return view('invoices.index');
+    }
+
+    public function create()
+    {
+        Gate::authorize('create', Invoice::class);
+
+        return view('invoices.create');
+    }
+
+    public function edit(Invoice $invoice)
+    {
+        Gate::authorize('update', $invoice);
+
+        return view('invoices.edit', ['invoice' => $invoice]);
+    }
+
+    public function delete(Invoice $invoice, InvoiceWriter $writer): RedirectResponse
+    {
+        Gate::authorize('delete', $invoice);
+
+        $writer->delete($invoice);
+
+        return back()->with('success', $invoice->documentLabel()." {$invoice->number} eliminata con successo!");
+    }
+}

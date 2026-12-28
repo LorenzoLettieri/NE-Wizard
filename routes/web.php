@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\BillingController;
+use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\OperatorController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\DecommissioningController;
@@ -104,6 +106,17 @@ Route::middleware(['auth', 'permission:deco.access'])->group(function () {
     Route::get('/decommissionings/edit/{id}', [DecommissioningController::class, 'edit'])->name('editDecommissioning');
     Route::delete('/decommissionings/delete/{decommissioning}', [DecommissioningController::class, 'delete'])->name('deleteDecommissioning');
     Route::get('/exports/decommissionings', [DecommissioningController::class, 'download'])->name('exports.decommissionings')->middleware('permission:deco.export');
+});
+
+// Fatturazione
+Route::middleware(['auth', 'permission:fatture.access'])->group(function () {
+    Route::get('/fatture/table', [InvoiceController::class, 'index'])->name('fatture.table');
+    Route::get('/fatture/create', [InvoiceController::class, 'create'])->name('fatture.create')->middleware('permission:fatture.edit');
+    Route::get('/fatture/edit/{invoice}', [InvoiceController::class, 'edit'])->name('fatture.edit')->middleware('permission:fatture.edit');
+    Route::delete('/fatture/delete/{invoice}', [InvoiceController::class, 'delete'])->name('fatture.delete')->middleware('permission:fatture.delete');
+    Route::get('/fatture/contatti', [BillingController::class, 'contacts'])->name('fatture.contatti');
+    Route::delete('/fatture/contatti/{contact}', [BillingController::class, 'deleteContact'])->name('fatture.contatti.delete')->middleware('permission:fatture.delete');
+    Route::get('/fatture/impostazioni', [BillingController::class, 'settings'])->name('fatture.impostazioni')->middleware('permission:fatture.edit');
 });
 
 // Il report mostra i totali pagati/da pagare: serve anche la visione della contabilità

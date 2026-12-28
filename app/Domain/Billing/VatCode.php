@@ -35,7 +35,7 @@ final class VatCode
             return 'Più aliquote';
         }
 
-        return self::LABELS[$code] ?? (self::rate($code) > 0 ? "IVA {$code}%" : "IVA 0% - {$code}");
+        return self::LABELS[$code] ?? (is_numeric($code) ? "IVA {$code}%" : "IVA 0% - {$code}");
     }
 
     /** Aliquota percentuale; i codici natura non hanno imposta */
