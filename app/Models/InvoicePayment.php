@@ -15,12 +15,16 @@ class InvoicePayment extends Model
 
     public const SOURCE_CREDIT_NOTE = 'nota_credito';
 
+    /** Nasce da un movimento bancario: si annulla solo dalla pagina dei movimenti */
+    public const SOURCE_BANK = 'banca';
+
     protected $fillable = [
         'invoice_due_id',
         'amount',
         'paid_on',
         'source',
         'credit_note_id',
+        'bank_transaction_id',
         'user_id',
     ];
 
@@ -42,6 +46,11 @@ class InvoicePayment extends Model
         return $this->belongsTo(Invoice::class, 'credit_note_id');
     }
 
+    public function bankTransaction(): BelongsTo
+    {
+        return $this->belongsTo(BankTransaction::class);
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
@@ -50,5 +59,10 @@ class InvoicePayment extends Model
     public function isCreditNote(): bool
     {
         return $this->source === self::SOURCE_CREDIT_NOTE;
+    }
+
+    public function isFromBank(): bool
+    {
+        return $this->source === self::SOURCE_BANK;
     }
 }

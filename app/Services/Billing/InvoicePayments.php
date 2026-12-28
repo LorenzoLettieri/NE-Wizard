@@ -3,6 +3,7 @@
 namespace App\Services\Billing;
 
 use App\Domain\Billing\Cents;
+use App\Models\BankTransaction;
 use App\Models\Invoice;
 use App\Models\InvoiceDue;
 use App\Models\InvoicePayment;
@@ -56,10 +57,25 @@ final class InvoicePayments
         });
     }
 
+    /** Incasso (o pagamento) che risulta da un movimento bancario: la data è quella della banca */
+    public function recordFromBank(InvoiceDue $due, int $cents, BankTransaction $transaction, ?User $user = null): InvoicePayment
+    {
+        if ($due->invoice->direction !== $transaction->invoiceDirection()) {
+            throw new BillingException('Un\'entrata si abbina a una fattura emessa, un\'uscita a una ricevuta.');
+        }
+
+        return DB::transaction(fn () => $this->addToDue($due, $cents, [
+            'paid_on' => $transaction->booked_on,
+            'source' => InvoicePayment::SOURCE_BANK,
+            'bank_transaction_id' => $transaction->id,
+            'user_id' => $user?->id,
+        ]));
+    }
+
     public function remove(InvoicePayment $payment): void
     {
         if (! in_array($payment->source, [InvoicePayment::SOURCE_MANUAL, InvoicePayment::SOURCE_CREDIT_NOTE], true)) {
-            throw new BillingException('Questo pagamento non è stato registrato a mano e non si annulla da qui.');
+            throw new BillingException('Questo pagamento viene da un movimento bancario: si annulla dalla pagina dei movimenti.');
         }
 
         $payment->delete();

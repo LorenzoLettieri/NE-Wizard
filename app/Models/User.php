@@ -230,6 +230,29 @@ class User extends Authenticatable
         return $this->canEditInvoices() && $this->can(PermissionCatalog::FATTURE_IMPORT);
     }
 
+    // Tesoreria
+
+    public function canViewTreasury(): bool
+    {
+        return $this->hasAllAbilities(PermissionCatalog::FATTURE_ACCESS, PermissionCatalog::TESORERIA_ACCESS);
+    }
+
+    public function canEditTreasury(): bool
+    {
+        return $this->canViewTreasury() && $this->can(PermissionCatalog::TESORERIA_EDIT);
+    }
+
+    public function canViewOwnersWithdrawal(): bool
+    {
+        return $this->canViewTreasury() && $this->can(PermissionCatalog::TESORERIA_SOCI);
+    }
+
+    /** Dati azienda con la modifica delle fatture; conti, categorie e tassi con quella della tesoreria */
+    public function canManageBillingSettings(): bool
+    {
+        return $this->canEditInvoices() || $this->canEditTreasury();
+    }
+
     // Report e presenze
 
     public function canViewOperatorReports(): bool

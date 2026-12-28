@@ -75,6 +75,11 @@ final class PermissionCatalog
     public const FATTURE_DELETE = 'fatture.delete';
     public const FATTURE_EXPORT = 'fatture.export';
 
+    // Tesoreria: separata dalle fatture perché i movimenti bancari mostrano anche gli stipendi
+    public const TESORERIA_ACCESS = 'tesoreria.access';
+    public const TESORERIA_EDIT = 'tesoreria.edit';
+    public const TESORERIA_SOCI = 'tesoreria.soci';
+
     // Report operatori
     public const REPORTS_OPERATORS = 'reports.operators';
     public const REPORTS_OPERATORS_ACTIVITY = 'reports.operators.activity';
@@ -148,6 +153,11 @@ final class PermissionCatalog
                 self::FATTURE_IMPORT => 'Importa le fatture elettroniche (XML, ZIP, P7M)',
                 self::FATTURE_DELETE => 'Elimina fatture e contatti',
                 self::FATTURE_EXPORT => 'Export Excel',
+            ],
+            'Tesoreria' => [
+                self::TESORERIA_ACCESS => 'Accesso: movimenti bancari (stipendi compresi), IBAN, bonifici, previsione di cassa e analisi dei costi',
+                self::TESORERIA_EDIT => 'Importa estratti conto, abbina i movimenti, gestisce bonifici, voci ricorrenti, categorie e tassi',
+                self::TESORERIA_SOCI => 'Simulazione del prelievo soci',
             ],
             'Report operatori' => [
                 self::REPORTS_OPERATORS => 'Report Operatori',
@@ -224,6 +234,9 @@ final class PermissionCatalog
             self::FATTURE_IMPORT => self::FATTURE_EDIT,
             self::FATTURE_DELETE => self::FATTURE_ACCESS,
             self::FATTURE_EXPORT => self::FATTURE_ACCESS,
+            self::TESORERIA_ACCESS => self::FATTURE_ACCESS,
+            self::TESORERIA_EDIT => self::TESORERIA_ACCESS,
+            self::TESORERIA_SOCI => self::TESORERIA_ACCESS,
             self::REPORTS_OPERATORS_ACTIVITY => self::REPORTS_OPERATORS,
         ];
     }

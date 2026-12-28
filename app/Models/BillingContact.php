@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasEncryptedIban;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class BillingContact extends Model
 {
+    use HasEncryptedIban;
+
     public const ROLES = [
         'cliente' => 'Cliente',
         'fornitore' => 'Fornitore',
@@ -28,6 +31,7 @@ class BillingContact extends Model
         'sdi_code',
         'pec',
         'phone',
+        'iban',
         'notes',
         'company_id',
     ];
@@ -40,6 +44,11 @@ class BillingContact extends Model
     public function invoices(): HasMany
     {
         return $this->hasMany(Invoice::class);
+    }
+
+    public function transfers(): HasMany
+    {
+        return $this->hasMany(BankTransfer::class);
     }
 
     /** Il contatto resta "entrambi" quando si comporta sia da cliente sia da fornitore */
