@@ -66,7 +66,7 @@ class InvoiceAccessTest extends BillingTestCase
         $this->invoice(['number' => 'NOTA', 'documentType' => 'TD04', 'totalCents' => 5000]);
 
         $table = Livewire::actingAs($this->userWith(P::FATTURE_ACCESS))->test(InvoicesTable::class)
-            ->assertSee('1.234,56 €')->assertSee('1.000,00 €')->assertSee('Scaduta da 27 giorni')->assertSee('-50,00 €')
+            ->assertSee('1.234,56 €')->assertSee('1.000,00 €')->assertSee('Scaduta da 27 giorni')->assertSee('-50,00 €')
             ->assertDontSee('Sì, elimina');
 
         $table->call('setFilter', 'status', 'overdue')->assertSee('TARDI')->assertDontSee('FUTURA')->assertDontSee('NOTA');
@@ -82,7 +82,7 @@ class InvoiceAccessTest extends BillingTestCase
 
         Livewire::actingAs($this->userWith(P::FATTURE_ACCESS))->test(ViewInvoice::class)
             ->call('show', $invoice->id)
-            ->assertSee('Cliente Prova Srl')->assertSee('10/12/2026')->assertSee('750,00 €')
+            ->assertSee('Cliente Prova Srl')->assertSee('10/12/2026')->assertSee('750,00 €')
             ->assertDontSee(route('fatture.edit', $invoice));
     }
 }

@@ -114,7 +114,7 @@
                         <p class="small text-body-secondary">File che non sono fatture (metadati, notifiche, PDF): {{ $preview['ignored'] }}.</p>
                     @endif
 
-                    <div x-show="tab === 'invoices'" class="table-responsive" role="tabpanel">
+                    <div x-show="tab === 'invoices'" class="overflow-auto" role="tabpanel">
                         <table class="table table-sm align-middle">
                             <thead><tr><th>Documento</th><th>Direzione</th><th>Contatto</th><th class="text-end">Totale</th><th class="text-end">Da saldare</th><th class="text-end">Rate</th></tr></thead>
                             <tbody>
@@ -137,7 +137,7 @@
                             </tbody>
                         </table>
                     </div>
-                    <div x-show="tab === 'contacts'" x-cloak class="table-responsive" role="tabpanel">
+                    <div x-show="tab === 'contacts'" x-cloak class="overflow-auto" role="tabpanel">
                         <table class="table table-sm">
                             <thead><tr><th>Nome</th><th>Partita IVA o codice fiscale</th></tr></thead>
                             <tbody>
@@ -149,7 +149,7 @@
                             </tbody>
                         </table>
                     </div>
-                    <div x-show="tab === 'existing'" x-cloak class="table-responsive" role="tabpanel">
+                    <div x-show="tab === 'existing'" x-cloak class="overflow-auto" role="tabpanel">
                         <table class="table table-sm">
                             <thead><tr><th>Documento</th><th>Direzione</th><th>Contatto</th><th>Importo</th></tr></thead>
                             <tbody>
@@ -172,7 +172,7 @@
                             </tbody>
                         </table>
                     </div>
-                    <div x-show="tab === 'skipped'" x-cloak class="table-responsive" role="tabpanel">
+                    <div x-show="tab === 'skipped'" x-cloak class="overflow-auto" role="tabpanel">
                         <table class="table table-sm">
                             <thead><tr><th>File</th><th>Motivo</th></tr></thead>
                             <tbody>

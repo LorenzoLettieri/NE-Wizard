@@ -118,7 +118,7 @@
                     @endif
                 </div>
 
-                <div class="table-responsive">
+                <div class="overflow-auto">
                     <table class="table align-middle">
                         <thead>
                             <tr>

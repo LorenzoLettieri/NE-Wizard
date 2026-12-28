@@ -50,10 +50,10 @@ final class Cents
         return ($cents < 0 ? '-' : '').intdiv(abs($cents), 100).'.'.str_pad((string) (abs($cents) % 100), 2, '0', STR_PAD_LEFT);
     }
 
-    /** Formato italiano per le pagine: 1.234,50 € */
+    /** Formato italiano per le pagine: 1.234,50 €, con uno spazio che non va a capo */
     public static function format(int $cents): string
     {
         return ($cents < 0 ? '-' : '').number_format(intdiv(abs($cents), 100), 0, ',', '.')
-            .','.str_pad((string) (abs($cents) % 100), 2, '0', STR_PAD_LEFT).' €';
+            .','.str_pad((string) (abs($cents) % 100), 2, '0', STR_PAD_LEFT)."\u{00A0}€";
     }
 }

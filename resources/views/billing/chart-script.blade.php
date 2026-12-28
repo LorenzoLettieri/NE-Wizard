@@ -25,7 +25,7 @@
             const mode = root.getAttribute('data-bs-theme') === 'dark' ? 'dark' : 'light';
             const css = getComputedStyle(root);
             const muted = css.getPropertyValue('--bs-secondary-color').trim();
-            const euro = (value, digits = 2) => value === null || value === undefined ? '-' : `${Number(value).toLocaleString('it-IT', { minimumFractionDigits: digits, maximumFractionDigits: digits })} €`;
+            const euro = (value, digits = 2) => value === null || value === undefined ? '-' : `${Number(value).toLocaleString('it-IT', { useGrouping: 'always', minimumFractionDigits: digits, maximumFractionDigits: digits })}\u00a0€`;
             const isLine = config.type === 'line';
 
             this.chart?.destroy();

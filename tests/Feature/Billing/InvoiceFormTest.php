@@ -36,7 +36,7 @@ class InvoiceFormTest extends BillingTestCase
 
     public function test_totals_and_due_dates_follow_the_input(): void
     {
-        $form = $this->filled()->assertSee('1.220,00 €');
+        $form = $this->filled()->assertSee('1.220,00 €');
         $this->assertSame([['id' => null, 'due_on' => '2026-12-01', 'expected_on' => null, 'amount' => '1220.00']], $form->get('dues'));
 
         $form->set('split_payment', true)->set('installments', 3);

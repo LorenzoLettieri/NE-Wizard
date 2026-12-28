@@ -41,7 +41,7 @@ class CentsTest extends TestCase
     {
         $this->assertSame('1234.05', Cents::toDecimal(123405));
         $this->assertSame('-0.50', Cents::toDecimal(-50));
-        $this->assertSame('1.234,05 €', Cents::format(123405));
-        $this->assertSame('-0,50 €', Cents::format(-50));
+        $this->assertSame('1.234,05 €', Cents::format(123405));
+        $this->assertSame('-0,50 €', Cents::format(-50));
     }
 }

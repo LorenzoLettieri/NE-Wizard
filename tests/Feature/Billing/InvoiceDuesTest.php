@@ -64,7 +64,7 @@ class InvoiceDuesTest extends BillingTestCase
             ->assertSet('amount', '500.00');
 
         $this->assertSame(50000, $due->fresh()->residualCents());
-        Livewire::actingAs($this->admin())->test(InvoiceDuesTable::class)->assertSee('500,00 €');
+        Livewire::actingAs($this->admin())->test(InvoiceDuesTable::class)->assertSee('500,00 €');
 
         $form->set('amount', '500.01')->call('savePayment')->assertHasErrors('amount');
         $form->set('amount', '1')->set('paid_on', '2026-12-29')->call('savePayment')->assertHasErrors('paid_on');

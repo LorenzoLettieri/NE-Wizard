@@ -67,7 +67,7 @@
                     ],
                 ]" />
             @endif
-            <div class="table-responsive">
+            <div class="overflow-auto">
                 <table class="table table-sm mb-0">
                     <thead><tr><th scope="col">Mese</th><th scope="col" class="text-end">Senza IVA</th><th scope="col" class="text-end">IVA</th><th scope="col" class="text-end">Con IVA</th><th scope="col" class="text-end">Incassato</th></tr></thead>
                     <tbody>
@@ -89,7 +89,7 @@
     <div class="card border-0 shadow-sm mb-4">
         <div class="card-body">
             <h2 class="h5">Per cliente</h2>
-            <div class="table-responsive">
+            <div class="overflow-auto">
                 <table class="table table-sm mb-0">
                     <thead><tr><th scope="col">Cliente</th><th scope="col" class="text-end">Documenti</th><th scope="col" class="text-end">Senza IVA</th><th scope="col" class="text-end">Con IVA</th><th scope="col" class="text-end">Quota</th></tr></thead>
                     <tbody>

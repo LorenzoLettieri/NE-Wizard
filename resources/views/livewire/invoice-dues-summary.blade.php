@@ -37,7 +37,7 @@
             @if ($calendar['before'] > 0)
                 <p class="text-danger mb-2">Scadenze degli anni precedenti ancora aperte, fuori dal totale: {{ Cents::format($calendar['before']) }}.</p>
             @endif
-            <div class="table-responsive">
+            <div class="overflow-auto">
                 <table class="table table-sm mb-0">
                     <thead><tr><th scope="col">Mese</th><th scope="col" class="text-end">Residuo in scadenza</th><th scope="col" class="text-end">Progressivo</th></tr></thead>
                     <tbody>

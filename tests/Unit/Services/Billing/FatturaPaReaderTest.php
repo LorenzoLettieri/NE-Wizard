@@ -55,7 +55,7 @@ class FatturaPaReaderTest extends TestCase
         $dues[2][1] = '400.00';
         $invoice = $this->read(['dues' => $dues]);
         $this->assertSame([['2026-12-01', 40000], ['2027-01-01', 40000], ['2027-02-01', 42000]], $this->dues($invoice));
-        $this->assertStringContainsString('1.200,00 €', $invoice->warnings[0]);
+        $this->assertStringContainsString('1.200,00 €', $invoice->warnings[0]);
     }
 
     public function test_same_payment_listed_for_several_bank_accounts_is_one_due(): void

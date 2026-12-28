@@ -55,7 +55,7 @@
 
             @if ($invoice->dues->isNotEmpty())
                 <h6 class="mt-4">Scadenze e pagamenti</h6>
-                <div class="table-responsive">
+                <div class="overflow-auto">
                     <table class="table table-sm align-middle mb-0">
                         <thead><tr><th>Scadenza</th><th class="text-end">Importo</th><th>Pagamenti</th><th class="text-end">Residuo</th></tr></thead>
                         <tbody>
