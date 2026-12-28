@@ -68,6 +68,13 @@ final class PermissionCatalog
     public const DECO_REPORT = 'deco.report';
     public const DECO_ASSIGNABLE = 'deco.assignable';
 
+    // Fatturazione
+    public const FATTURE_ACCESS = 'fatture.access';
+    public const FATTURE_EDIT = 'fatture.edit';
+    public const FATTURE_IMPORT = 'fatture.import';
+    public const FATTURE_DELETE = 'fatture.delete';
+    public const FATTURE_EXPORT = 'fatture.export';
+
     // Report operatori
     public const REPORTS_OPERATORS = 'reports.operators';
     public const REPORTS_OPERATORS_ACTIVITY = 'reports.operators.activity';
@@ -134,6 +141,13 @@ final class PermissionCatalog
                 self::DECO_FINANCE_EDIT => 'Contabilità: modifica importi, pagamenti e Val',
                 self::DECO_REPORT => 'Report Deco (contiene importi: serve anche la visione della contabilità)',
                 self::DECO_ASSIGNABLE => 'Progettista: può essere assegnato ai decommissioning',
+            ],
+            'Fatturazione' => [
+                self::FATTURE_ACCESS => 'Accesso: fatture, scadenzario, rubrica e report del fatturato (contiene importi)',
+                self::FATTURE_EDIT => 'Registra e modifica fatture, contatti e incassi',
+                self::FATTURE_IMPORT => 'Importa le fatture elettroniche (XML, ZIP, P7M)',
+                self::FATTURE_DELETE => 'Elimina fatture e contatti',
+                self::FATTURE_EXPORT => 'Export Excel',
             ],
             'Report operatori' => [
                 self::REPORTS_OPERATORS => 'Report Operatori',
@@ -206,6 +220,10 @@ final class PermissionCatalog
             self::DECO_FINANCE_EDIT => self::DECO_FINANCE_VIEW,
             self::DECO_REPORT => self::DECO_FINANCE_VIEW,
             self::DECO_ASSIGNABLE => self::DECO_ACCESS,
+            self::FATTURE_EDIT => self::FATTURE_ACCESS,
+            self::FATTURE_IMPORT => self::FATTURE_EDIT,
+            self::FATTURE_DELETE => self::FATTURE_ACCESS,
+            self::FATTURE_EXPORT => self::FATTURE_ACCESS,
             self::REPORTS_OPERATORS_ACTIVITY => self::REPORTS_OPERATORS,
         ];
     }

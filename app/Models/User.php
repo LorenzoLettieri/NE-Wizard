@@ -212,6 +212,24 @@ class User extends Authenticatable
             && (int) $decommissioning->progettista_id === (int) $this->getKey();
     }
 
+    // Fatturazione
+
+    public function canAccessInvoices(): bool
+    {
+        return $this->can(PermissionCatalog::FATTURE_ACCESS);
+    }
+
+    public function canEditInvoices(): bool
+    {
+        return $this->hasAllAbilities(PermissionCatalog::FATTURE_ACCESS, PermissionCatalog::FATTURE_EDIT);
+    }
+
+    public function canImportInvoices(): bool
+    {
+        // L'import crea e collega fatture e contatti: serve anche il permesso di modifica
+        return $this->canEditInvoices() && $this->can(PermissionCatalog::FATTURE_IMPORT);
+    }
+
     // Report e presenze
 
     public function canViewOperatorReports(): bool
