@@ -168,6 +168,7 @@ class CashForecastPageTest extends BillingTestCase
 
         $proposals = $this->matching()->expenseProposals();
         $this->assertEqualsCanonicalizing([$rentPaid->id, $notary->id], array_keys($proposals));
+        Livewire::actingAs($this->admin())->test(CashForecastBoard::class)->assertSee('2 spese previste sembrano già uscite');
 
         Livewire::actingAs($this->admin())->test(MatchProposals::class)->assertSee('Voce ricorrente: Affitto')
             ->set('selected', ["s{$rentPaid->id}", "s{$far->id}"])->call('confirm')->assertDispatched('bank-transactions-changed');

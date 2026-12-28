@@ -16,6 +16,7 @@ return new class extends Migration
     private const CATEGORIES = [
         'Stipendi' => [true, false, ['STIPEND']],
         'Tasse e contributi (F24)' => [true, false, ['F24']],
+        'Affitto' => [true, false, ['AFFITTO', 'LOCAZIONE']],
         'Pagamenti istantanei' => [false, false, ['DISP DI PAGAM']],
         'Collaboratori e fornitori' => [false, false, ['VS DISP']],
         'Fondi comuni' => [false, true, ['QUOTE FONDI']],

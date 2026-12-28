@@ -105,9 +105,22 @@ class CashForecastBoard extends Component
             'settled' => $this->settledMonths(),
             'canEdit' => auth()->user()->canEditTreasury(),
             'unconfirmedTransfers' => count($matching->transferProposals()),
+            'unconfirmedExpenses' => $this->countedTwice($matching->expenseProposals()),
             'payableCount' => $payables->count(),
             'payableCents' => $payables->sum(fn (InvoiceDue $due) => $due->residualCents()),
         ]);
+    }
+
+    /**
+     * Spese che la previsione conta ancora anche se un movimento sembra averle già pagate.
+     *
+     * @param  array<int, array{recurring: ?RecurringExpense, planned: ?PlannedExpense, on: CarbonImmutable}>  $proposals
+     */
+    private function countedTwice(array $proposals): int
+    {
+        return count(array_filter($proposals, fn (array $proposal) => $proposal['planned'] !== null
+            ? $proposal['planned']->is_counted
+            : $proposal['on']->isSameMonth(BillingClock::today())));
     }
 
     /**
@@ -129,25 +142,40 @@ class CashForecastBoard extends Component
             ->all();
     }
 
-    /** @return array<string, mixed>|null  saldo alla fine di ogni giorno in cui cambia */
+    /** @return array<string, mixed>|null  saldo alla fine di ogni giorno, così le distanze tra le date sono quelle vere */
     private function chart(CashForecast $forecast): ?array
     {
         if ($forecast->balanceCents === null) {
             return null;
         }
 
-        $days = [BillingClock::today()->format('d/m') => $forecast->balanceCents / 100];
+        $changes = [];
 
         foreach ($forecast->months as $month) {
             foreach ($month->rows as $row) {
-                $days[$row['entry']->on->format('d/m')] = $row['balance'] / 100;
+                $changes[$row['entry']->on->toDateString()] = $row['balance'];
             }
         }
 
-        return count($days) < 2 ? null : [
+        if ($changes === []) {
+            return null;
+        }
+
+        $today = BillingClock::today();
+        $end = $today->startOfMonth()->addMonths(CashForecast::MONTHS);
+        $balance = $forecast->balanceCents;
+        $categories = $data = [];
+
+        for ($day = $today; $day->lt($end); $day = $day->addDay()) {
+            $balance = $changes[$day->toDateString()] ?? $balance;
+            $categories[] = $day->format('d/m');
+            $data[] = $balance / 100;
+        }
+
+        return [
             'type' => 'line',
-            'categories' => array_map(strval(...), array_keys($days)),
-            'series' => [['name' => 'Saldo previsto', 'data' => array_values($days)]],
+            'categories' => $categories,
+            'series' => [['name' => 'Saldo previsto', 'data' => $data]],
             'zeroLine' => true,
         ];
     }

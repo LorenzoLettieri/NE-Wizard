@@ -162,7 +162,7 @@ final class TransactionMatching
      * Uscite con lo stesso importo di una sola spesa prevista: una voce ricorrente non ancora pagata in quel mese
      * o una spesa presunta con una data vicina.
      *
-     * @return array<int, array{recurring: ?RecurringExpense, planned: ?PlannedExpense}>  per id del movimento
+     * @return array<int, array{recurring: ?RecurringExpense, planned: ?PlannedExpense, on: CarbonImmutable}>  per id del movimento
      */
     public function expenseProposals(): array
     {
@@ -197,7 +197,7 @@ final class TransactionMatching
             if ($candidates->count() === 1) {
                 [$key, $proposal] = $candidates->first();
                 $used[$key] = true;
-                $proposals[$transaction->id] = $proposal;
+                $proposals[$transaction->id] = $proposal + ['on' => $transaction->booked_on];
             }
         }
 

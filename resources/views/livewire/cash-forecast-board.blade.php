@@ -32,7 +32,21 @@
     @if ($forecast->firstNegativeOn)
         <div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle"></i> Il saldo previsto va sotto zero il {{ $forecast->firstNegativeOn->format('d/m/Y') }}.</div>
     @endif
-    @if ($forecast->overdue || $forecast->undated || $unconfirmedTransfers || $payableCount)
+    @if ($unconfirmedTransfers || $unconfirmedExpenses)
+        <div class="alert alert-warning">
+            <strong>Contate due volte finché non confermi</strong>
+            <ul class="mb-0">
+                @if ($unconfirmedExpenses)
+                    <li>{{ $unconfirmedExpenses === 1 ? '1 spesa prevista sembra già uscita' : $unconfirmedExpenses.' spese previste sembrano già uscite' }} dal conto.</li>
+                @endif
+                @if ($unconfirmedTransfers)
+                    <li>{{ $unconfirmedTransfers === 1 ? '1 bonifico in attesa sembra già uscito' : $unconfirmedTransfers.' bonifici in attesa sembrano già usciti' }} dal conto.</li>
+                @endif
+            </ul>
+            <a class="alert-link" href="{{ route('tesoreria.movimenti') }}">Controlla gli abbinamenti nei movimenti</a>
+        </div>
+    @endif
+    @if ($forecast->overdue || $forecast->undated || $payableCount)
         <div class="alert alert-warning">
             <strong>Fuori dal saldo previsto</strong>
             <ul class="mb-0">
@@ -44,9 +58,6 @@
                 @endif
                 @if ($payableCount)
                     <li>{{ $payableCount === 1 ? '1 rata' : $payableCount.' rate' }} di <a class="alert-link" href="{{ route('fatture.scadenze', ['direzione' => 'ricevute']) }}">fatture ricevute da pagare</a>, {{ Cents::format($payableCents) }}: aggiungi tra le spese presunte quelle che non sono già tra le voci ricorrenti.</li>
-                @endif
-                @if ($unconfirmedTransfers)
-                    <li>{{ $unconfirmedTransfers === 1 ? '1 bonifico in attesa sembra già uscito' : $unconfirmedTransfers.' bonifici in attesa sembrano già usciti' }} dal conto e per ora {{ $unconfirmedTransfers === 1 ? 'viene contato' : 'vengono contati' }} due volte: conferma l'abbinamento nei <a class="alert-link" href="{{ route('tesoreria.movimenti') }}">movimenti</a>.</li>
                 @endif
             </ul>
         </div>
@@ -84,7 +95,7 @@
                                         <td class="text-end">
                                             @if ($entry->kind === ForecastEntry::RECURRING)
                                                 <div class="dropdown">
-                                                    <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" data-bs-boundary="window" aria-expanded="false">Azioni</button>
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false">Azioni</button>
                                                     <ul class="dropdown-menu">
                                                         <li><button type="button" class="dropdown-item" wire:click="markPaid({{ $entry->sourceId }}, '{{ $key }}')">Segna come pagata</button></li>
                                                         <li><button type="button" class="dropdown-item" wire:click="skipMonth({{ $entry->sourceId }}, '{{ $key }}')">Salta questo mese</button></li>
