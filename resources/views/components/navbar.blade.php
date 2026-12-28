@@ -102,6 +102,7 @@
                     </a>
                     <ul class="dropdown-menu" aria-labelledby="navbarBillingDropdown">
                         <li><a class="dropdown-item" href="{{route('fatture.table')}}">Fatture</a></li>
+                        <li><a class="dropdown-item" href="{{route('fatture.scadenze')}}">Scadenzario</a></li>
                         <li><a class="dropdown-item" href="{{route('fatture.contatti')}}">Rubrica</a></li>
                         @if ($navUser->canEditInvoices())
                         <li><a class="dropdown-item" href="{{route('fatture.impostazioni')}}">Impostazioni</a></li>

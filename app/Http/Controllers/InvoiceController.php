@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Invoice;
 use App\Services\Billing\InvoiceWriter;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
 class InvoiceController extends Controller
@@ -26,6 +27,13 @@ class InvoiceController extends Controller
         Gate::authorize('update', $invoice);
 
         return view('invoices.edit', ['invoice' => $invoice]);
+    }
+
+    public function dues(Request $request)
+    {
+        return view('invoices.dues', [
+            'direction' => $request->query('direzione') === 'ricevute' ? Invoice::RECEIVED : Invoice::ISSUED,
+        ]);
     }
 
     public function delete(Invoice $invoice, InvoiceWriter $writer): RedirectResponse
