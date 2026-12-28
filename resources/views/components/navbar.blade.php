@@ -48,7 +48,7 @@
                     </ul>
                 </li>
                 @endif
-                @if ($canOperatorReports || $canDecoReport)
+                @if ($canOperatorReports || $canDecoReport || $canInvoices)
                 <li class="nav-item dropdown">
                     <a class="nav-link active dropdown-toggle" href="#" id="navbarReportsDropdown" role="button"
                         data-bs-toggle="dropdown" aria-expanded="false">
@@ -60,6 +60,9 @@
                         @endif
                         @if ($canDecoReport)
                         <li><a class="dropdown-item" href="{{route('reports.decommissioning')}}">Report Deco</a></li>
+                        @endif
+                        @if ($canInvoices)
+                        <li><a class="dropdown-item" href="{{route('reports.fatturato')}}">Report Fatturato</a></li>
                         @endif
                     </ul>
                 </li>

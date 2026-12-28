@@ -115,6 +115,8 @@ Route::middleware(['auth', 'permission:fatture.access'])->group(function () {
     Route::get('/fatture/edit/{invoice}', [InvoiceController::class, 'edit'])->name('fatture.edit')->middleware('permission:fatture.edit');
     Route::delete('/fatture/delete/{invoice}', [InvoiceController::class, 'delete'])->name('fatture.delete')->middleware('permission:fatture.delete');
     Route::get('/fatture/import', [InvoiceController::class, 'import'])->name('fatture.import');
+    Route::get('/exports/fatture', [InvoiceController::class, 'download'])->name('exports.fatture')->middleware('permission:fatture.export');
+    Route::view('/reports/fatturato', 'reports.revenue')->name('reports.fatturato');
     Route::get('/fatture/scadenze', [InvoiceController::class, 'dues'])->name('fatture.scadenze');
     Route::get('/fatture/contatti', [BillingController::class, 'contacts'])->name('fatture.contatti');
     Route::delete('/fatture/contatti/{contact}', [BillingController::class, 'deleteContact'])->name('fatture.contatti.delete')->middleware('permission:fatture.delete');

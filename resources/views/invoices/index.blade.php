@@ -19,6 +19,14 @@
                     </a>
                 </div>
                 @endif
+
+                @can('fatture.export')
+                <div>
+                    <button type="button" class="btn btn-outline-primary mx-2" data-bs-toggle="modal" data-bs-target="#exportInvoicesModal">
+                        <i class="bi bi-file-earmark-spreadsheet"></i> Export
+                    </button>
+                </div>
+                @endcan
             </div>
 
             <div class="col-12">
@@ -33,4 +41,43 @@
             <livewire:view-invoice></livewire:view-invoice>
         </div>
     </div>
+
+    @can('fatture.export')
+    <div class="modal fade" id="exportInvoicesModal" tabindex="-1" aria-labelledby="exportInvoicesLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <form method="GET" action="{{ route('exports.fatture') }}" class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="exportInvoicesLabel"><i class="bi bi-file-earmark-spreadsheet"></i> Esporta fatture</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Chiudi"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label" for="export-direction">Direzione</label>
+                        <select name="direction" id="export-direction" class="form-select">
+                            <option value="">Emesse e ricevute</option>
+                            @foreach (\App\Models\Invoice::DIRECTIONS as $value => $label)
+                                <option value="{{ $value }}">{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="export-start">Dal</label>
+                            <input type="date" name="start" id="export-start" class="form-control" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="export-end">Al</label>
+                            <input type="date" name="end" id="export-end" class="form-control" required>
+                        </div>
+                    </div>
+                    <div class="form-text mt-2">Conta la data della fattura.</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Annulla</button>
+                    <button type="submit" class="btn btn-primary"><i class="bi bi-download"></i> Scarica Excel</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    @endcan
 </x-layout>
