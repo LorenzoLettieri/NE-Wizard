@@ -116,6 +116,20 @@ class InvoiceFormTest extends BillingTestCase
         $this->assertSame(60000, $invoice->balance()->residualCents());
     }
 
+    /** Caso che il pacchetto sbaglia: ogni salvataggio riscriveva tutti i dati e il secondo utente veniva respinto */
+    public function test_two_users_editing_different_invoices_do_not_block_each_other(): void
+    {
+        $first = $this->invoice(['number' => '1']);
+        $second = $this->invoice(['number' => '2']);
+        $firstForm = $this->form($first);
+        $secondForm = $this->form($second);
+
+        $firstForm->set('description', 'Modifica del primo utente')->call('save')->assertHasNoErrors();
+        $secondForm->set('description', 'Modifica del secondo utente')->call('save')->assertHasNoErrors();
+
+        $this->assertSame(['Modifica del primo utente', 'Modifica del secondo utente'], [$first->fresh()->description, $second->fresh()->description]);
+    }
+
     public function test_xml_invoice_ignores_amounts_sent_by_the_browser(): void
     {
         $invoice = $this->invoice(['source' => Invoice::SOURCE_XML]);

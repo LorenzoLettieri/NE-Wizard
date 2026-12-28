@@ -1,0 +1,11 @@
+<x-layout>
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-12 mt-3">
+                <h1 class="text-center mx-3">Costi e autonomia</h1>
+                <livewire:treasury-stats></livewire:treasury-stats>
+            </div>
+        </div>
+    </div>
+    @include('billing.chart-script')
+</x-layout>

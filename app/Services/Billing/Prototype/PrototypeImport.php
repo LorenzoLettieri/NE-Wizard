@@ -120,13 +120,42 @@ final class PrototypeImport
             $settings->{$column} ??= Backup::text($this->backup->value("az.{$key}"), $column === 'company_name' ? 255 : 30) ?: null;
         }
 
+        // Percentuali e importi della simulazione dei soci: se non sono leggibili restano i valori di partenza
+        $settings->inflation_rate ??= $this->rate('rit.inf');
+        $settings->fill(array_filter([
+            'owners_count' => min(max((int) $this->backup->value('soc.n'), 0), 20),
+            'owners_net_yearly' => $this->amount('soc.p'),
+            'owners_vat_rate' => $this->rate('soc.iva'),
+            'owners_tax_rate' => $this->rate('soc.tax'),
+            'owners_withholding_rate' => $this->rate('soc.rit'),
+            'owners_missing_reserve' => $this->amount('soc.ris'),
+            'owners_minimum_cash' => $this->amount('soc.cassa'),
+        ], fn ($value) => $value !== null && $value !== 0));
         $settings->save();
+
+        if (($lateRate = $this->rate('rit.mora')) !== null) {
+            $this->report->note('Tasso di mora da inserire nelle impostazioni, con la data da cui vale', str_replace('.', ',', $lateRate).'%');
+        }
 
         foreach ($this->backup->map('fx') as $name => $isFixed) {
             if (ExpenseCategory::query()->where('name', (string) $name)->update(['is_fixed_cost' => (bool) $isFixed]) === 0) {
                 $this->report->note('Categorie non trovate (costo fisso sì/no da impostare a mano)', (string) $name);
             }
         }
+    }
+
+    private function rate(string $key): ?string
+    {
+        $rate = Backup::typedCents($this->backup->value($key));
+
+        return $rate === null || $rate < 0 || $rate >= 10000 ? null : Cents::toDecimal($rate);
+    }
+
+    private function amount(string $key): ?string
+    {
+        $cents = Backup::typedCents($this->backup->value($key));
+
+        return $cents === null || $cents < 0 ? null : Cents::toDecimal($cents);
     }
 
     private function importContacts(): void

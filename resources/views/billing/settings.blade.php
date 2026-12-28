@@ -14,6 +14,9 @@
                     <livewire:bank-accounts-manager></livewire:bank-accounts-manager>
                 </div>
                 <div class="col-12 col-lg-8 my-3">
+                    <livewire:late-interest-rates-manager></livewire:late-interest-rates-manager>
+                </div>
+                <div class="col-12 col-lg-8 my-3">
                     <livewire:expense-categories-manager></livewire:expense-categories-manager>
                 </div>
             @endif

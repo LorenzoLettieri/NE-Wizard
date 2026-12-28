@@ -10,8 +10,12 @@ use App\Livewire\BankTransactionsTable;
 use App\Livewire\BankTransferForm;
 use App\Livewire\BankTransfersTable;
 use App\Livewire\BillingContactForm;
+use App\Livewire\CashForecastBoard;
 use App\Livewire\ExpenseCategoriesManager;
+use App\Livewire\LateInterestRatesManager;
 use App\Livewire\MatchProposals;
+use App\Livewire\OwnersWithdrawalSimulator;
+use App\Livewire\TreasuryStats;
 use App\Models\Media;
 use App\Services\Treasury\TransactionMatching;
 use App\Support\Authorization\PermissionCatalog as P;
@@ -34,7 +38,7 @@ class TreasuryAccessTest extends BillingTestCase
     public function test_pages_follow_the_permissions(): void
     {
         $transfer = $this->transfer(5000);
-        $read = [route('tesoreria.movimenti'), route('tesoreria.bonifici')];
+        $read = [route('tesoreria.movimenti'), route('tesoreria.bonifici'), route('tesoreria.previsione'), route('reports.tesoreria')];
         $edit = [route('tesoreria.import'), route('tesoreria.bonifici.create'), route('tesoreria.bonifici.edit', $transfer), route('fatture.impostazioni')];
 
         foreach ([...$read, ...$edit] as $url) {
@@ -59,15 +63,29 @@ class TreasuryAccessTest extends BillingTestCase
 
     public function test_components_check_the_permission_by_themselves(): void
     {
-        foreach ([BankTransactionsTable::class, BankTransfersTable::class, BankAccountsOverview::class] as $component) {
+        foreach ([BankTransactionsTable::class, BankTransfersTable::class, BankAccountsOverview::class, CashForecastBoard::class, TreasuryStats::class] as $component) {
             Livewire::actingAs($this->userWith(...self::INVOICES_ONLY))->test($component)->assertForbidden();
             Livewire::actingAs($this->userWith(...self::READER))->test($component)->assertOk();
         }
 
-        foreach ([BankStatementImportForm::class, BankTransactionForm::class, BankTransferForm::class, MatchProposals::class, BankAccountsManager::class, ExpenseCategoriesManager::class] as $component) {
+        foreach ([BankStatementImportForm::class, BankTransactionForm::class, BankTransferForm::class, MatchProposals::class, BankAccountsManager::class, ExpenseCategoriesManager::class, LateInterestRatesManager::class] as $component) {
             Livewire::actingAs($this->userWith(...self::READER))->test($component)->assertForbidden();
             Livewire::actingAs($this->userWith(...self::EDITOR))->test($component)->assertOk();
         }
+    }
+
+    /** La tesoreria da sola non basta: il prelievo dei soci ha il suo permesso */
+    public function test_owners_withdrawal_needs_its_own_permission(): void
+    {
+        $owner = $this->userWith(...self::READER, ...[P::TESORERIA_SOCI]);
+        $url = route('reports.prelievo-soci');
+
+        $this->actingAs($this->userWith(...self::EDITOR))->get($url)->assertForbidden();
+        $this->actingAs($this->userWith(...self::EDITOR))->get(route('reports.tesoreria'))->assertOk()->assertDontSee('Prelievo soci');
+        $this->actingAs($owner)->get($url)->assertOk()->assertDontSee('Ricorda questi valori');
+        $this->actingAs($this->admin())->get($url)->assertOk()->assertSee('Ricorda questi valori');
+        Livewire::actingAs($this->userWith(...self::EDITOR))->test(OwnersWithdrawalSimulator::class)->assertForbidden();
+        Livewire::actingAs($owner)->test(OwnersWithdrawalSimulator::class)->call('save')->assertForbidden();
     }
 
     public function test_tesoreria_alone_does_not_open_anything(): void

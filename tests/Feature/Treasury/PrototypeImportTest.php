@@ -43,7 +43,8 @@ class PrototypeImportTest extends BillingTestCase
     {
         $this->import()->expectsOutputToContain('Importazione completata')->assertSuccessful();
 
-        $this->assertSame('Azienda Prova Srl', BillingSetting::current()->company_name);
+        $settings = BillingSetting::current();
+        $this->assertSame(['Azienda Prova Srl', '1.50', 3, '30000.00', '28.82', '0.00'], [$settings->company_name, $settings->inflation_rate, $settings->owners_count, $settings->owners_net_yearly, $settings->owners_tax_rate, $settings->owners_missing_reserve]);
 
         $client = BillingContact::query()->where('name', 'Cliente Uno Srl')->sole();
         $this->assertSame(['entrambi', self::OTHER_IBAN, 'Impresa Uno'], [$client->role, $client->iban, $client->company->name]);
@@ -219,6 +220,8 @@ class PrototypeImportTest extends BillingTestCase
             ],
             'prog' => [['id' => 50, 'ok' => true, 'nome' => 'Portatile', 'imp' => 90000, 'data' => '2026-12-20'], ['id' => 51, 'ok' => true, 'nome' => 'Notaio', 'imp' => 20000, 'data' => '2026-10-20']],
             'miei' => [self::IBAN],
+            'rit' => ['inf' => '1,5', 'mora' => '10,15'],
+            'soc' => ['n' => '3', 'p' => '30.000', 'tax' => 'boh', 'ris' => '0'],
         ]];
     }
 }

@@ -65,6 +65,12 @@
                         @if ($canInvoices)
                         <li><a class="dropdown-item" href="{{route('reports.fatturato')}}">Report Fatturato</a></li>
                         @endif
+                        @if ($canTreasury)
+                        <li><a class="dropdown-item" href="{{route('reports.tesoreria')}}">Costi e autonomia</a></li>
+                        @endif
+                        @if ($navUser->canViewOwnersWithdrawal())
+                        <li><a class="dropdown-item" href="{{route('reports.prelievo-soci')}}">Prelievo soci</a></li>
+                        @endif
                     </ul>
                 </li>
                 @endif

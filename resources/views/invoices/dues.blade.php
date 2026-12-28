@@ -17,6 +17,11 @@
             <div class="col-12">
                 <livewire:invoice-dues-table :direction="$direction"></livewire:invoice-dues-table>
             </div>
+            @unless ($isReceived)
+                <div class="col-12 col-xl-10 mb-4">
+                    <livewire:late-cost-summary></livewire:late-cost-summary>
+                </div>
+            @endunless
         </div>
     </div>
 
