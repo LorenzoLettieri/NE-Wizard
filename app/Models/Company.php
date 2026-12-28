@@ -25,6 +25,11 @@ class Company extends Model
         return $this->hasMany(CompanyWorkPhaseRate::class);
     }
 
+    public function billingContacts(): HasMany
+    {
+        return $this->hasMany(BillingContact::class);
+    }
+
     public function decommissioningRates(): HasMany
     {
         return $this->hasMany(CompanyDecommissioningRate::class);
