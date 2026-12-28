@@ -11,6 +11,14 @@
                     </a>
                 </div>
                 @endcan
+
+                @if (auth()->user()->canImportInvoices())
+                <div>
+                    <a class="btn btn-outline-primary mx-2" href="{{ route('fatture.import') }}">
+                        <i class="bi bi-upload"></i> Import
+                    </a>
+                </div>
+                @endif
             </div>
 
             <div class="col-12">

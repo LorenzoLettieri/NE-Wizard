@@ -36,6 +36,14 @@ class InvoiceController extends Controller
         ]);
     }
 
+    public function import(Request $request)
+    {
+        // Come per i decommissioning: l'import richiede anche il permesso di modifica
+        abort_unless($request->user()->canImportInvoices(), 403);
+
+        return view('invoices.import');
+    }
+
     public function delete(Invoice $invoice, InvoiceWriter $writer): RedirectResponse
     {
         Gate::authorize('delete', $invoice);

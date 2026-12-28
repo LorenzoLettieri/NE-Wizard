@@ -15,4 +15,10 @@ final class BillingClock
         // Mezzanotte UTC come le date dei modelli, così i confronti sono tra giorni e non tra ore
         return CarbonImmutable::parse(CarbonImmutable::now('Europe/Rome')->toDateString());
     }
+
+    /** Giorno scritto come Y-m-d, nella stessa forma di today() */
+    public static function day(?string $date): ?CarbonImmutable
+    {
+        return $date === null ? null : CarbonImmutable::parse($date);
+    }
 }
