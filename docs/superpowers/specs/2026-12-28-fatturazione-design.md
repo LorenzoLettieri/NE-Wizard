@@ -1,6 +1,6 @@
 # Modulo Fatturazione: design
 
-Stato: approvata il 28/12/2026, in sviluppo su `main`. Le decisioni ancora aperte sono nella sezione [Decisioni](#decisioni).
+Stato: approvata il 28/12/2026; fasi 1–4 sviluppate su `main`, con le [differenze](#differenze-dalla-spec) indicate in fondo. Restano i PDF della banca e la fase 5. Le decisioni ancora aperte sono nella sezione [Decisioni](#decisioni).
 
 ## Obiettivo
 
@@ -314,12 +314,12 @@ PHPUnit, con i test eseguiti da `php artisan test`.
 
 Ognuno ha un test dedicato:
 
-- [ ] un bonifico da 500 € su una fattura da 1.000 € lascia 500 € di residuo;
-- [ ] una fattura in tre rate compare in tre mesi diversi;
-- [ ] saltare una voce ricorrente a marzo non la toglie da aprile;
-- [ ] eliminare un estratto conto non annulla gli incassi registrati a mano;
-- [ ] la mora a cavallo di due semestri usa entrambi i tassi;
-- [ ] due utenti che modificano fatture diverse non si bloccano a vicenda.
+- [x] un bonifico da 500 € su una fattura da 1.000 € lascia 500 € di residuo;
+- [x] una fattura in tre rate compare in tre mesi diversi;
+- [x] saltare una voce ricorrente a marzo non la toglie da aprile;
+- [x] eliminare un estratto conto non annulla gli incassi registrati a mano;
+- [x] la mora a cavallo di due semestri usa entrambi i tassi;
+- [x] due utenti che modificano fatture diverse non si bloccano a vicenda.
 
 ## Criteri di accettazione
 
@@ -338,3 +338,18 @@ Ognuno ha un test dedicato:
 | Perdita di `APP_KEY`: gli IBAN cifrati diventano illeggibili | Conservare la chiave insieme alla procedura di backup, ma separata dai dati |
 | Numeri presi per contabilità ufficiale | Avvisi nelle pagine di stima e nei report |
 | Tassi di mora non aggiornati | Avviso quando l'ultimo tasso inserito ha più di sei mesi |
+
+## Differenze dalla spec
+
+Scelte fatte durante lo sviluppo:
+
+- `invoices` ha anche `withholding_amount` (ritenuta) e `credited_invoice_date`: lo stesso numero di fattura può tornare ogni anno.
+- La parte non usata di una nota di credito si può applicare a un'altra rata dello stesso contatto, dallo scadenzario.
+- `bank_accounts` ha un saldo scritto a mano con la sua data; `bank_statements` ha `closing_on`, la data del saldo finale.
+- L'IBAN della rubrica si vede con `tesoreria.access` ma si modifica solo con `tesoreria.edit`.
+- Le classi di calcolo della banca stanno in `app/Domain/Treasury`, quelle delle fatture in `app/Domain/Billing`.
+- Un movimento in uscita si collega anche a una voce ricorrente o a una spesa presunta, con proposta quando importo e periodo indicano una sola spesa.
+- La previsione segnala le fatture ricevute da pagare, ma non le sottrae: spesso sono già tra le voci ricorrenti e si conterebbero due volte.
+- I tassi di inflazione e di mora partono vuoti: finché mancano, la pagina lo dice e non calcola.
+- Il prelievo soci mostra anche quanto si può prelevare subito e alla fine dei mesi previsti.
+- La migrazione dal prototipo non inventa collegamenti: una fattura segnata saldata con un movimento più piccolo resta aperta per la differenza, ed è elencata.
