@@ -28,7 +28,7 @@
                 </ul>
             @endif
 
-            @if (! $transaction->is_internal_transfer && $transaction->unmatchedCents() > 0)
+            @if (! $transaction->is_internal_transfer && ! $transaction->isExpectedExpense() && $transaction->unmatchedCents() > 0)
                 <h6>{{ $transaction->isIncoming() ? 'Quali fatture ha pagato il cliente?' : 'Quali fatture ricevute hai pagato?' }}</h6>
                 <input type="search" class="form-control mb-2" placeholder="Cerca numero o contatto" aria-label="Cerca numero o contatto" wire:model.live.debounce.400ms="search">
                 <form wire:submit="match">
@@ -87,6 +87,30 @@
                         </li>
                     @endforeach
                 </ul>
+            @endif
+
+            @if ($transaction->isExpectedExpense())
+                <h6 class="mt-3">Spesa prevista collegata</h6>
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <span>{{ $transaction->recurringMonth ? $transaction->recurringMonth->expense->name.', '.$transaction->recurringMonth->month->locale('it')->translatedFormat('F Y') : $transaction->plannedExpense->description }}</span>
+                    <button type="button" class="btn btn-sm btn-outline-danger" wire:click="unlinkExpense" wire:confirm="Scollegare la spesa? Tornerà nella previsione di cassa.">Scollega</button>
+                </div>
+            @elseif ($expenses !== [])
+                <h6 class="mt-3">È una spesa della previsione di cassa?</h6>
+                <form wire:submit="linkExpense" class="row g-3 align-items-end mb-3">
+                    <x-billing.field name="expense_key" label="Voce ricorrente o spesa presunta" class="col-md-6">
+                        <select class="form-select" wire:model.live="expense_key" aria-label="Spesa prevista">
+                            <option value="">-- Seleziona --</option>
+                            @foreach ($expenses as $key => $label)
+                                <option value="{{ $key }}">{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </x-billing.field>
+                    @if (str_starts_with((string) $expense_key, 'r'))
+                        <x-billing.field name="expense_month" label="Mese pagato" type="month" class="col-md-3" />
+                    @endif
+                    <div class="col-md-3 d-grid ms-auto"><button type="submit" class="btn btn-outline-primary">Collega</button></div>
+                </form>
             @endif
 
             <h6 class="mt-3">Altri dati</h6>

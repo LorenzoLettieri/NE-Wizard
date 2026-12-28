@@ -128,6 +128,7 @@ Route::middleware(['auth', 'permission:fatture.access'])->group(function () {
 Route::middleware(['auth', 'permission:fatture.access', 'permission:tesoreria.access'])->group(function () {
     Route::get('/tesoreria/movimenti', [TreasuryController::class, 'transactions'])->name('tesoreria.movimenti');
     Route::get('/tesoreria/import', [TreasuryController::class, 'import'])->name('tesoreria.import')->middleware('permission:tesoreria.edit');
+    Route::view('/tesoreria/previsione', 'treasury.forecast')->name('tesoreria.previsione');
     Route::get('/tesoreria/bonifici', [TreasuryController::class, 'transfers'])->name('tesoreria.bonifici');
     Route::get('/tesoreria/bonifici/create', [TreasuryController::class, 'createTransfer'])->name('tesoreria.bonifici.create')->middleware('permission:tesoreria.edit');
     Route::get('/tesoreria/bonifici/edit/{transfer}', [TreasuryController::class, 'editTransfer'])->name('tesoreria.bonifici.edit')->middleware('permission:tesoreria.edit');

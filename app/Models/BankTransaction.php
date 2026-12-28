@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 class BankTransaction extends Model
 {
     /** Tutto ciò a cui un movimento può essere collegato: serve per dire a cosa corrisponde */
-    public const LINKS = ['payments.due.invoice', 'transfer'];
+    public const LINKS = ['payments.due.invoice', 'transfer', 'recurringMonth.expense', 'plannedExpense'];
 
     protected $fillable = [
         'bank_account_id',
@@ -60,6 +60,17 @@ class BankTransaction extends Model
         return $this->hasOne(BankTransfer::class);
     }
 
+    /** Voce ricorrente pagata con questo movimento, in un certo mese */
+    public function recurringMonth(): HasOne
+    {
+        return $this->hasOne(RecurringExpenseMonth::class);
+    }
+
+    public function plannedExpense(): HasOne
+    {
+        return $this->hasOne(PlannedExpense::class);
+    }
+
     public function scopeIncoming(Builder $query): Builder
     {
         return $query->where('bank_transactions.amount', '>', 0);
@@ -70,10 +81,11 @@ class BankTransaction extends Model
         return $query->where('bank_transactions.amount', '<', 0);
     }
 
-    /** Movimenti che corrispondono a una fattura o a un bonifico */
+    /** Movimenti che corrispondono a una fattura, un bonifico o una spesa prevista */
     public function scopeLinked(Builder $query): Builder
     {
-        return $query->where(fn (Builder $links) => $links->has('payments')->orHas('transfer'));
+        return $query->where(fn (Builder $links) => $links
+            ->has('payments')->orHas('transfer')->orHas('recurringMonth')->orHas('plannedExpense'));
     }
 
     /** Movimenti ancora senza un corrispondente. I giri tra conti propri non ne hanno bisogno */
@@ -81,7 +93,15 @@ class BankTransaction extends Model
     {
         return $query->where('bank_transactions.is_internal_transfer', false)
             ->doesntHave('payments')
-            ->doesntHave('transfer');
+            ->doesntHave('transfer')
+            ->doesntHave('recurringMonth')
+            ->doesntHave('plannedExpense');
+    }
+
+    /** Il movimento ha già pagato una spesa prevista: non può pagare anche una fattura */
+    public function isExpectedExpense(): bool
+    {
+        return $this->recurringMonth !== null || $this->plannedExpense !== null;
     }
 
     public function cents(): int

@@ -13,6 +13,12 @@
 @if ($row->transfer)
     <div class="small">Bonifico a {{ $row->transfer->beneficiary_name }}</div>
 @endif
-@if (! $row->is_internal_transfer && $row->payments->isEmpty() && ! $row->transfer)
+@if ($row->recurringMonth)
+    <div class="small">{{ $row->recurringMonth->expense->name }}, {{ $row->recurringMonth->month->locale('it')->translatedFormat('F Y') }}</div>
+@endif
+@if ($row->plannedExpense)
+    <div class="small">Spesa prevista: {{ $row->plannedExpense->description }}</div>
+@endif
+@if (! $row->is_internal_transfer && $row->payments->isEmpty() && ! $row->transfer && ! $row->isExpectedExpense())
     <span class="text-body-secondary">-</span>
 @endif

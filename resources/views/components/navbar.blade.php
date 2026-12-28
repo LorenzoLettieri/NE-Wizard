@@ -115,6 +115,7 @@
                         <li><hr class="dropdown-divider"></li>
                         <li><a class="dropdown-item" href="{{route('tesoreria.movimenti')}}">Movimenti bancari</a></li>
                         <li><a class="dropdown-item" href="{{route('tesoreria.bonifici')}}">Bonifici</a></li>
+                        <li><a class="dropdown-item" href="{{route('tesoreria.previsione')}}">Previsione di cassa</a></li>
                         @if ($navUser->canEditTreasury())
                         <li><a class="dropdown-item" href="{{route('tesoreria.import')}}">Importa estratto conto</a></li>
                         @endif

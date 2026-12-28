@@ -40,6 +40,18 @@
                                     <td>Bonifico a {{ $transfer->beneficiary_name }} del {{ $transfer->ordered_on->format('d/m/Y') }}</td>
                                 </tr>
                             @endforeach
+                            @foreach ($expenses as $transactionId => $expense)
+                                @php $transaction = $transactions[$transactionId]; @endphp
+                                <tr wire:key="proposal-s{{ $transactionId }}">
+                                    <td><input type="checkbox" class="form-check-input" wire:model="selected" value="s{{ $transactionId }}" id="proposal-s{{ $transactionId }}"></td>
+                                    <td><label for="proposal-s{{ $transactionId }}" class="text-break">{{ $transaction->booked_on->format('d/m/Y') }} · {{ \Illuminate\Support\Str::limit($transaction->description, 140) }}</label></td>
+                                    <td class="text-end text-nowrap">{{ Cents::format($transaction->cents()) }}</td>
+                                    <td>
+                                        {{ $expense['recurring'] ? "Voce ricorrente: {$expense['recurring']->name}" : "Spesa prevista: {$expense['planned']->description}" }}
+                                        <span class="badge rounded-pill text-bg-warning">Solo importo</span>
+                                    </td>
+                                </tr>
+                            @endforeach
                         </tbody>
                     </table>
                 </div>
