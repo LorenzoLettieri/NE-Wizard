@@ -3,10 +3,13 @@
 namespace App\Livewire;
 
 use App\Domain\Billing\Cents;
+use App\Domain\Treasury\DetectedContact;
+use App\Domain\Treasury\PartyName;
 use App\Domain\Treasury\StatementColumns;
 use App\Livewire\Concerns\AuthorizesComponentAccess;
 use App\Livewire\Concerns\HasItalianValidation;
 use App\Models\BankAccount;
+use App\Models\BillingContact;
 use App\Models\ExpenseCategory;
 use App\Models\User;
 use App\Services\Billing\BillingException;
@@ -58,8 +61,17 @@ class BankStatementImportForm extends Component
     /** in, out o vuoto: serve solo se il file non dice il segno degli importi */
     public $allAmounts = '';
 
-    /** @var list<string>  righe già presenti da importare comunque */
+    /** @var list<string> righe già presenti da importare comunque */
     public array $forced = [];
+
+    /** @var list<string> righe nuove da non importare */
+    public array $skipped = [];
+
+    /** @var list<int> righe di un PDF di cui l'utente ha invertito il segno */
+    #[Locked]
+    public array $flipped = [];
+
+    public $add_contacts = true;
 
     public $closing_balance;
 
@@ -89,7 +101,8 @@ class BankStatementImportForm extends Component
     {
         return [
             'bank_account_id' => ['required', 'integer', 'exists:bank_accounts,id'],
-            'file' => ['required', 'file', 'max:10240', 'extensions:csv,txt,xls,xlsx'],
+            'file' => ['required', 'file', 'max:10240', 'extensions:csv,txt,xls,xlsx,pdf'],
+            'add_contacts' => ['boolean'],
             'closing_balance' => ['nullable', 'decimal:0,2'],
         ];
     }
@@ -98,7 +111,7 @@ class BankStatementImportForm extends Component
     {
         return [
             'file.required' => 'Seleziona l\'estratto conto.',
-            'file.extensions' => 'Sono ammessi solo file CSV, XLS e XLSX. I PDF non si possono leggere: scarica dalla banca il CSV o l\'Excel.',
+            'file.extensions' => 'Sono ammessi solo file CSV, XLS, XLSX e PDF.',
             'file.max' => 'Il file può pesare al massimo 10 MB.',
         ] + $this->italianMessages();
     }
@@ -152,6 +165,19 @@ class BankStatementImportForm extends Component
         }
     }
 
+    /** Dalle tabelle in PDF il segno si ricava dalla posizione: una riga può essere letta al contrario */
+    public function flip(int $index): void
+    {
+        if (! ($this->preview['isPdf'] ?? false)) {
+            return;
+        }
+
+        $this->flipped = in_array($index, $this->flipped, true) ? array_values(array_diff($this->flipped, [$index])) : [...$this->flipped, $index];
+        [$skipped, $forced] = [$this->skipped, $this->forced];
+        $this->analyze(app(StatementImport::class));
+        [$this->skipped, $this->forced] = [$skipped, $forced];
+    }
+
     public function apply(StatementImport $import): void
     {
         $this->validate();
@@ -186,7 +212,8 @@ class BankStatementImportForm extends Component
         $message = $result['transactions'] === 1 ? '1 movimento importato' : "{$result['transactions']} movimenti importati";
         $this->resetPlan();
         $this->file = null;
-        $this->resultMessage = $message.($result['internal'] > 0 ? ", di cui {$result['internal']} giri tra conti propri" : '').'.';
+        $this->resultMessage = $message.($result['internal'] > 0 ? ", di cui {$result['internal']} giri tra conti propri" : '').'.'
+            .($result['contacts'] > 0 ? ' Contatti aggiunti in rubrica: '.$result['contacts'].'.' : '');
     }
 
     public function cancel(): void
@@ -205,7 +232,15 @@ class BankStatementImportForm extends Component
             allOutgoing: $this->allAmounts === '' ? null : $this->allAmounts === 'out',
             forced: array_map(intval(...), array_values($this->forced)),
             closingCents: Cents::tryFrom($this->closing_balance),
+            skipped: array_map(intval(...), array_values($this->skipped)),
+            flipped: $this->flipped,
+            addContacts: $this->add_contacts && $this->canAddContacts(),
         );
+    }
+
+    private function canAddContacts(): bool
+    {
+        return (bool) auth()->user()?->can('create', BillingContact::class);
     }
 
     /** Le righe senza data valida, intestazione compresa, si scartano da sole: non serve sapere dove iniziano i dati */
@@ -232,7 +267,7 @@ class BankStatementImportForm extends Component
     private function showPlan(array $plan): void
     {
         $this->notice = null;
-        $this->forced = [];
+        $this->forced = $this->skipped = [];
         $statement = $plan['statement'];
         $new = array_filter($plan['lines'], fn (array $line) => ! $line['isDuplicate']);
         $duplicates = array_filter($plan['lines'], fn (array $line) => $line['isDuplicate']);
@@ -241,6 +276,13 @@ class BankStatementImportForm extends Component
         $this->planHash = $isReady ? $plan['hash'] : null;
         $this->preview = [
             'fatal' => $plan['fatal'],
+            'isPdf' => $plan['isPdf'],
+            // Solo i nomi: gli IBAN letti dal PDF non devono passare dal browser
+            'newContacts' => $this->canAddContacts() ? array_map(fn (DetectedContact $contact) => PartyName::display($contact->name), $plan['newContacts']) : [],
+            'sections' => count($statement?->sections ?? []),
+            'unbalanced' => $statement?->unbalancedSections() ?? [],
+            'gaps' => $statement?->sectionsAfterGap() ?? [],
+            'partialMonths' => $statement?->partialMonths ?? [],
             'needsColumns' => $plan['needsColumns'],
             'needsDirection' => $plan['needsDirection'],
             // Excel conserva i numeri come float: per la scelta delle colonne basta un testo leggibile
@@ -259,7 +301,7 @@ class BankStatementImportForm extends Component
 
     private function resetPlan(): void
     {
-        $this->reset(['preview', 'planHash', 'notice', 'forced', 'allAmounts', 'closing_balance', 'manualColumns']);
+        $this->reset(['preview', 'planHash', 'notice', 'forced', 'skipped', 'flipped', 'add_contacts', 'allAmounts', 'closing_balance', 'manualColumns']);
         $this->columns = array_fill_keys(array_keys(self::COLUMN_FIELDS), '');
         $this->resultMessage = null;
     }

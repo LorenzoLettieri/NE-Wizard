@@ -9,7 +9,11 @@ use App\Domain\Treasury\StatementColumns;
  */
 final readonly class StatementImportOptions
 {
-    /** @param  list<int>  $forced  righe già presenti da importare comunque */
+    /**
+     * @param  list<int>  $forced  righe già presenti da importare comunque
+     * @param  list<int>  $skipped  righe nuove da non importare
+     * @param  list<int>  $flipped  righe di un PDF di cui invertire il segno
+     */
     public function __construct(
         public int $accountId,
         /** Colonne indicate a mano; null = riconosciute dall'intestazione */
@@ -19,5 +23,9 @@ final readonly class StatementImportOptions
         public array $forced = [],
         /** Saldo finale scritto a mano quando il file non lo contiene */
         public ?int $closingCents = null,
+        public array $skipped = [],
+        public array $flipped = [],
+        /** Aggiunge in rubrica i nomi trovati nei documenti della banca */
+        public bool $addContacts = false,
     ) {}
 }

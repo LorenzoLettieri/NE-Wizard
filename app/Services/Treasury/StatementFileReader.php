@@ -2,6 +2,7 @@
 
 namespace App\Services\Treasury;
 
+use App\Domain\Treasury\Pdf\PdfDocument;
 use App\Domain\Treasury\StatementColumns;
 use App\Services\Billing\BillingException;
 use DOMDocument;
@@ -23,14 +24,36 @@ final class StatementFileReader
 
     private const MAX_COLUMNS = 60;
 
+    /**
+     * Il testo di un PDF, che il browser ha già estratto al posto del file.
+     *
+     * @return PdfDocument|null null se il file non è un PDF
+     */
+    public function pdf(string $path): ?PdfDocument
+    {
+        $head = (string) file_get_contents($path, length: 64);
+
+        if (str_starts_with($head, '%PDF')) {
+            throw new BillingException('Il browser non è riuscito a leggere questo PDF: ricarica la pagina e riprova, oppure scarica dalla banca il CSV o l\'Excel.');
+        }
+
+        if (! PdfDocument::isEncoded($head)) {
+            return null;
+        }
+
+        $document = PdfDocument::decode((string) file_get_contents($path)) ?? throw new BillingException('Il PDF è troppo lungo o danneggiato: caricalo in più parti.');
+
+        if ($document->isScan()) {
+            throw new BillingException('Questo PDF è una scansione, cioè un\'immagine senza testo. Serve quello scaricato dal sito della banca.');
+        }
+
+        return $document;
+    }
+
     /** @return list<list<mixed>> */
     public function rows(string $path): array
     {
         $head = (string) file_get_contents($path, length: 512);
-
-        if (str_starts_with($head, '%PDF')) {
-            throw new BillingException('I PDF non si possono leggere: scarica dalla banca il file CSV o Excel.');
-        }
 
         try {
             $rows = match (true) {

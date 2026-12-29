@@ -3,7 +3,6 @@
 namespace App\Livewire;
 
 use App\Domain\Billing\Cents;
-use App\Domain\Treasury\PartyName;
 use App\Livewire\Concerns\AuthorizesComponentAccess;
 use App\Livewire\Concerns\HandlesMediaUploads;
 use App\Livewire\Concerns\HasItalianValidation;
@@ -177,12 +176,7 @@ class BankTransferForm extends Component
             return false;
         }
 
-        return BankTransfer::query()
-            ->when($this->transferId, fn ($query) => $query->whereKeyNot($this->transferId))
-            ->where('ordered_on', $this->ordered_on)
-            ->where('amount', Cents::toDecimal(Cents::from($this->amount)))
-            ->get()
-            ->contains(fn (BankTransfer $transfer) => PartyName::same($transfer->beneficiary_name, (string) $this->beneficiary_name));
+        return BankTransfer::similarExists((string) $this->beneficiary_name, (string) $this->ordered_on, Cents::from($this->amount), $this->transferId);
     }
 
     public function render()

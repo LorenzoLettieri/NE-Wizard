@@ -87,7 +87,7 @@ class TreasuryFormsTest extends BillingTestCase
         $this->assertSame('250.50', BankTransaction::sole()->statement->closing_balance);
     }
 
-    public function test_import_needs_an_account_and_refuses_pdf(): void
+    public function test_import_needs_an_account_and_refuses_other_files(): void
     {
         Livewire::test(BankStatementImportForm::class)->assertSee('aggiungi il conto');
 
@@ -95,7 +95,7 @@ class TreasuryFormsTest extends BillingTestCase
         $this->account('Secondo');
         Livewire::test(BankStatementImportForm::class)
             ->assertSet('bank_account_id', null)
-            ->set('file', UploadedFile::fake()->create('conto.pdf', 10))->assertHasErrors('file')
+            ->set('file', UploadedFile::fake()->create('conto.docx', 10))->assertHasErrors('file')
             ->call('analyze')->assertHasErrors(['bank_account_id', 'file']);
     }
 

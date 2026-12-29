@@ -14,6 +14,9 @@ final class PartyName
     /** Le banche troncano i nomi lunghi: bastano i primi caratteri */
     private const TRUNCATED_LENGTH = 24;
 
+    /** Sotto questa lunghezza un inizio in comune può essere un caso */
+    private const MIN_PREFIX = 8;
+
     public static function normalize(string $name): string
     {
         $name = str_replace(['\'', '’', '`'], '', Str::ascii($name));
@@ -32,6 +35,30 @@ final class PartyName
         };
 
         return self::normalize($first) !== '' && $words($first) === $words($second);
+    }
+
+    /** Lo stesso nome scritto due volte, una delle quali troncata dalla banca */
+    public static function similar(string $first, string $second): bool
+    {
+        // Una lettera isolata, come l'iniziale rimasta da un nome troncato, non aiuta a distinguere
+        $trim = fn (string $name) => implode(' ', array_filter(explode(' ', self::normalize($name)), fn (string $word) => strlen($word) > 1));
+        [$a, $b] = [$trim($first), $trim($second)];
+
+        return self::same($first, $second) || (min(strlen($a), strlen($b)) >= self::MIN_PREFIX && (str_starts_with($a, $b) || str_starts_with($b, $a)));
+    }
+
+    /** Un nome scritto tutto maiuscolo dalla banca, come lo si scrive in rubrica */
+    public static function display(string $name): string
+    {
+        $name = trim((string) preg_replace('/\s+/u', ' ', $name));
+
+        if ($name !== mb_strtoupper($name)) {
+            return $name;
+        }
+
+        $name = (string) preg_replace_callback('/(^|[\s.\'’])(\p{L})/u', fn (array $match) => $match[1].mb_strtoupper($match[2]), mb_strtolower($name));
+
+        return (string) preg_replace(['/\bS\.? ?P\.? ?A\.?$/i', '/\bS\.? ?R\.? ?(L\.?)?$/i', '/\bS\.? ?R\.? ?L\.? ?S\.?$/i', '/\bS\.? ?N\.? ?C\.?$/i', '/\bS\.? ?A\.? ?S\.?$/i'], ['S.p.A.', 'S.r.l.', 'S.r.l.s.', 'S.n.c.', 'S.a.s.'], $name);
     }
 
     public static function appearsIn(string $text, string $name): bool

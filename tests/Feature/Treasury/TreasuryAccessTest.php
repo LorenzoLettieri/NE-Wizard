@@ -8,6 +8,7 @@ use App\Livewire\BankStatementImportForm;
 use App\Livewire\BankTransactionForm;
 use App\Livewire\BankTransactionsTable;
 use App\Livewire\BankTransferForm;
+use App\Livewire\BankTransferReceiptsForm;
 use App\Livewire\BankTransfersTable;
 use App\Livewire\BillingContactForm;
 use App\Livewire\CashForecastBoard;
@@ -40,7 +41,7 @@ class TreasuryAccessTest extends BillingTestCase
     {
         $transfer = $this->transfer(5000);
         $read = [route('tesoreria.movimenti'), route('tesoreria.bonifici'), route('tesoreria.previsione'), route('reports.tesoreria'), route('reports.clienti-fornitori')];
-        $edit = [route('tesoreria.import'), route('tesoreria.bonifici.create'), route('tesoreria.bonifici.edit', $transfer), route('fatture.impostazioni')];
+        $edit = [route('tesoreria.import'), route('tesoreria.bonifici.import'), route('tesoreria.bonifici.create'), route('tesoreria.bonifici.edit', $transfer), route('fatture.impostazioni')];
 
         foreach ([...$read, ...$edit] as $url) {
             $this->actingAs($this->admin())->get($url)->assertOk();
@@ -69,7 +70,7 @@ class TreasuryAccessTest extends BillingTestCase
             Livewire::actingAs($this->userWith(...self::READER))->test($component)->assertOk();
         }
 
-        foreach ([BankStatementImportForm::class, BankTransactionForm::class, BankTransferForm::class, MatchProposals::class, BankAccountsManager::class, ExpenseCategoriesManager::class, LateInterestRatesManager::class] as $component) {
+        foreach ([BankStatementImportForm::class, BankTransactionForm::class, BankTransferForm::class, BankTransferReceiptsForm::class, MatchProposals::class, BankAccountsManager::class, ExpenseCategoriesManager::class, LateInterestRatesManager::class] as $component) {
             Livewire::actingAs($this->userWith(...self::READER))->test($component)->assertForbidden();
             Livewire::actingAs($this->userWith(...self::EDITOR))->test($component)->assertOk();
         }

@@ -132,6 +132,7 @@ Route::middleware(['auth', 'permission:fatture.access', 'permission:tesoreria.ac
     Route::view('/reports/clienti-fornitori', 'reports.parties')->name('reports.clienti-fornitori');
     Route::view('/reports/prelievo-soci', 'reports.owners-withdrawal')->name('reports.prelievo-soci')->middleware('permission:tesoreria.soci');
     Route::get('/tesoreria/bonifici', [TreasuryController::class, 'transfers'])->name('tesoreria.bonifici');
+    Route::view('/tesoreria/bonifici/import', 'treasury.transfer-receipts')->name('tesoreria.bonifici.import')->middleware('permission:tesoreria.edit');
     Route::get('/tesoreria/bonifici/create', [TreasuryController::class, 'createTransfer'])->name('tesoreria.bonifici.create')->middleware('permission:tesoreria.edit');
     Route::get('/tesoreria/bonifici/edit/{transfer}', [TreasuryController::class, 'editTransfer'])->name('tesoreria.bonifici.edit')->middleware('permission:tesoreria.edit');
     Route::delete('/tesoreria/bonifici/{transfer}', [TreasuryController::class, 'deleteTransfer'])->name('tesoreria.bonifici.delete')->middleware('permission:tesoreria.edit');

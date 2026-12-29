@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Casts\DateOnly;
 use App\Domain\Billing\Cents;
+use App\Domain\Treasury\PartyName;
 use App\Models\Concerns\HasEncryptedIban;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -63,6 +64,17 @@ class BankTransfer extends Model
     public function scopePending(Builder $query): Builder
     {
         return $query->whereNull('bank_transfers.bank_transaction_id');
+    }
+
+    /** Lo stesso bonifico registrato due volte: beneficiario, data e importo uguali */
+    public static function similarExists(string $beneficiary, string $orderedOn, int $cents, ?int $exceptId = null): bool
+    {
+        return self::query()
+            ->when($exceptId, fn (Builder $query) => $query->whereKeyNot($exceptId))
+            ->where('ordered_on', $orderedOn)
+            ->where('amount', Cents::toDecimal($cents))
+            ->pluck('beneficiary_name')
+            ->contains(fn (string $name) => PartyName::same($name, $beneficiary));
     }
 
     public function cents(): int

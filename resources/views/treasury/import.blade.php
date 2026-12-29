@@ -12,4 +12,5 @@
             <livewire:bank-statement-import-form></livewire:bank-statement-import-form>
         </div>
     </div>
+    @include('billing.pdf-reader')
 </x-layout>

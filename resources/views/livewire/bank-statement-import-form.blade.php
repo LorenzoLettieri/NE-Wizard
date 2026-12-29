@@ -32,12 +32,38 @@
         @if ($step === 'upload')
             <div class="card-body p-4">
                 <div class="row g-4">
-                    <div class="col-12 col-lg-7" x-data="{ dragging: false, uploading: false, progress: 0 }"
-                        x-on:livewire-upload-start="uploading = true; progress = 0"
-                        x-on:livewire-upload-progress="progress = $event.detail.progress"
-                        x-on:livewire-upload-finish="uploading = false"
-                        x-on:livewire-upload-error="uploading = false"
-                        x-on:livewire-upload-cancel="uploading = false">
+                    <div class="col-12 col-lg-7" x-data="{
+                        dragging: false,
+                        uploading: false,
+                        reading: false,
+                        progress: 0,
+                        error: '',
+                        async choose(input) {
+                            let file = input.files[0];
+                            if (! file) return;
+                            this.error = '';
+                            this.progress = 0;
+                            this.uploading = true;
+                            {{-- Di un PDF si manda al server solo il testo, con lo stesso nome del file --}}
+                            if (/\.pdf$/i.test(file.name)) {
+                                this.reading = true;
+                                try {
+                                    file = new File([await window.billingReadPdf(file)], file.name, { type: 'application/json' });
+                                } catch (error) {
+                                    this.error = error.message;
+                                    this.uploading = false;
+                                    return;
+                                } finally {
+                                    this.reading = false;
+                                    input.value = '';
+                                }
+                            }
+                            $wire.upload('file', file, () => this.uploading = false, () => {
+                                this.uploading = false;
+                                this.error = 'Caricamento non riuscito: riprova.';
+                            }, (event) => this.progress = event.detail.progress);
+                        },
+                    }">
                         <x-billing.field name="bank_account_id" label="Conto" class="mb-3">
                             <select class="form-select" wire:model="bank_account_id" aria-label="Conto">
                                 <option value="">-- Seleziona --</option>
@@ -48,7 +74,7 @@
                         </x-billing.field>
                         <label class="deco-import-drop {{ $errors->has('file') ? 'is-invalid' : '' }}" :class="{ 'is-dragging': dragging }"
                             x-on:dragenter="dragging = true" x-on:dragleave="dragging = false" x-on:drop="dragging = false">
-                            <input type="file" wire:model="file" accept=".csv,.txt,.xls,.xlsx" aria-describedby="import-file-help">
+                            <input type="file" x-on:change="choose($el)" accept=".csv,.txt,.xls,.xlsx,.pdf" aria-describedby="import-file-help">
                             @if ($file && ! $errors->has('file'))
                                 <i class="bi bi-file-earmark-spreadsheet deco-import-drop-icon text-success" aria-hidden="true"></i>
                                 <span class="fw-semibold text-break">{{ $file->getClientOriginalName() }}</span>
@@ -56,12 +82,14 @@
                             @else
                                 <i class="bi bi-cloud-arrow-up deco-import-drop-icon" aria-hidden="true"></i>
                                 <span class="fw-semibold">Trascina qui il file o <span class="text-primary text-decoration-underline">sceglilo dal computer</span></span>
-                                <span class="small text-body-secondary" id="import-file-help">.csv, .xls o .xlsx, massimo 10 MB</span>
+                                <span class="small text-body-secondary" id="import-file-help">.csv, .xls, .xlsx o .pdf, massimo 10 MB</span>
                             @endif
+                            <span class="small" x-show="reading" x-cloak role="status">Leggo il PDF…</span>
                             <div class="progress deco-import-progress" role="progressbar" aria-label="Caricamento file" x-show="uploading" x-cloak :aria-valuenow="progress" aria-valuemin="0" aria-valuemax="100">
                                 <div class="progress-bar" :style="`width: ${progress}%`"></div>
                             </div>
                         </label>
+                        <div class="text-danger small mt-2" x-show="error" x-cloak role="alert"><i class="bi bi-exclamation-circle"></i> <span x-text="error"></span></div>
                         @error('file') <div class="text-danger small mt-2"><i class="bi bi-exclamation-circle"></i> {{ $message }}</div> @enderror
                         <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2 mt-3">
                             <span class="small text-body-secondary"><i class="bi bi-shield-check"></i> Nulla viene salvato prima della tua conferma.</span>
@@ -82,7 +110,7 @@
                                 <dt>Saldi</dt>
                                 <dd>Se il file li contiene, NEwizard verifica che i movimenti ci siano tutti.</dd>
                                 <dt>PDF</dt>
-                                <dd class="mb-0">Non si leggono: dal sito della banca scarica il CSV o l'Excel.</dd>
+                                <dd class="mb-0">Va bene quello scaricato da Mybox Credem, anche con più estratti conto e contabili nello stesso file. Le scansioni non si leggono. Se puoi scegliere, il CSV o l'Excel sono più precisi.</dd>
                             </dl>
                         </div>
                     </div>
@@ -133,8 +161,17 @@
                 @else
                     <p class="mb-2">
                         <strong>{{ $accounts[$bank_account_id] ?? '' }}</strong>, movimenti dal {{ $day($preview['from']) }} al {{ $day($preview['to']) }}.
-                        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" wire:click="chooseColumnsAgain">Colonne sbagliate?</button>
+                        @unless ($preview['isPdf'])
+                            <button type="button" class="btn btn-link btn-sm p-0 align-baseline" wire:click="chooseColumnsAgain">Colonne sbagliate?</button>
+                        @endunless
                     </p>
+
+                    @if ($preview['partialMonths'] !== [])
+                        <div class="alert alert-warning">
+                            Per {{ collect($preview['partialMonths'])->map(fn (string $month) => \Carbon\CarbonImmutable::parse($month.'-01')->translatedFormat('F Y'))->join(', ', ' e ') }}
+                            il PDF contiene solo i singoli bonifici, non l'estratto conto: stipendi, F24 e altre spese mancano finché non carichi l'estratto conto o il CSV.
+                        </div>
+                    @endif
 
                     @if ($preview['needsDirection'] || $allAmounts !== '')
                         <div class="alert alert-warning">
@@ -148,6 +185,21 @@
                     @endif
                     @if ($preview['needsDirection'])
                         {{-- Senza sapere il segno i saldi non dicono nulla --}}
+                    @elseif ($preview['sections'] > 0)
+                        @if ($preview['unbalanced'] !== [])
+                            <div class="alert alert-danger" role="alert">
+                                I conti non tornano {{ count($preview['unbalanced']) === 1 ? 'nell\'estratto conto' : 'negli estratti conto' }} al {{ collect($preview['unbalanced'])->map($day)->join(', ', ' e ') }}:
+                                controlla quei movimenti prima di importare.
+                            </div>
+                        @else
+                            <div class="alert alert-success">
+                                I conti tornano{{ $preview['sections'] > 1 ? ' in tutti e '.$preview['sections'].' gli estratti conto' : '' }}:
+                                da {{ Cents::format($preview['opening']) }} a {{ Cents::format($preview['closing']) }} al {{ $day($preview['closingOn']) }}.
+                            </div>
+                        @endif
+                        @if ($preview['gaps'] !== [])
+                            <div class="alert alert-warning">Manca qualche estratto conto prima di quello al {{ collect($preview['gaps'])->map($day)->join(', ', ' e ') }}.</div>
+                        @endif
                     @elseif ($preview['difference'] === null)
                         <div class="alert alert-warning mb-3">
                             Nel file manca {{ $preview['closing'] === null ? ($preview['opening'] === null ? 'il saldo' : 'il saldo finale') : 'il saldo iniziale' }}: non posso verificare che i movimenti ci siano tutti.
@@ -163,6 +215,14 @@
                     @else
                         <div class="alert alert-success">
                             I conti tornano: da {{ Cents::format($preview['opening']) }} a {{ Cents::format($preview['closing']) }} al {{ $day($preview['closingOn']) }}.
+                        </div>
+                    @endif
+
+                    @if ($preview['newContacts'] !== [])
+                        <div class="form-check mb-3">
+                            <input type="checkbox" class="form-check-input" id="add-contacts" wire:model="add_contacts">
+                            <label class="form-check-label" for="add-contacts">Aggiungi in rubrica i contatti nuovi: {{ count($preview['newContacts']) }}</label>
+                            <div class="form-text">{{ collect($preview['newContacts'])->take(8)->join(', ') }}{{ count($preview['newContacts']) > 8 ? '…' : '' }}</div>
                         </div>
                     @endif
 
@@ -182,20 +242,25 @@
                         <p class="small text-body-secondary" x-show="tab === 'duplicates'" x-cloak>
                             Hanno la stessa data e lo stesso importo di movimenti già salvati. Spunta quelli che vuoi importare comunque.
                         </p>
+                        <p class="small text-body-secondary" x-show="tab === 'new'">Spunta «Salta» sulle righe da non importare.</p>
                         @foreach (['new', 'duplicates'] as $key)
                             <div x-show="tab === '{{ $key }}'" @if (! $loop->first) x-cloak @endif class="overflow-auto" role="tabpanel" style="max-height: 60vh">
                                 <table class="table table-sm align-middle">
-                                    <thead><tr>@if ($key === 'duplicates')<th>Importa</th>@endif<th>Data</th><th>Descrizione</th><th>Categoria</th><th class="text-end">Importo</th></tr></thead>
+                                    <thead><tr><th>{{ $key === 'duplicates' ? 'Importa' : 'Salta' }}</th><th>Data</th><th>Descrizione</th><th>Categoria</th><th class="text-end">Importo</th></tr></thead>
                                     <tbody>
                                         @forelse ($preview[$key] as $index => $row)
                                             <tr wire:key="line-{{ $index }}">
-                                                @if ($key === 'duplicates')
-                                                    <td><input type="checkbox" class="form-check-input" wire:model="forced" value="{{ $index }}" aria-label="Importa comunque"></td>
-                                                @endif
+                                                <td><input type="checkbox" class="form-check-input" wire:model="{{ $key === 'duplicates' ? 'forced' : 'skipped' }}" value="{{ $index }}"
+                                                    aria-label="{{ $key === 'duplicates' ? 'Importa comunque' : 'Non importare' }}: {{ $row['description'] }}"></td>
                                                 <td class="text-nowrap">{{ $day($row['bookedOn']) }}</td>
                                                 <td class="text-break">{{ $row['description'] }}</td>
                                                 <td>{{ $categories[$row['categoryId']] ?? '-' }}</td>
-                                                <td class="text-end text-nowrap {{ $row['cents'] < 0 ? '' : 'text-success-emphasis' }}">{{ Cents::format($row['cents']) }}</td>
+                                                <td class="text-end text-nowrap {{ $row['cents'] < 0 ? '' : 'text-success-emphasis' }}">
+                                                    {{ Cents::format($row['cents']) }}
+                                                    @if ($preview['isPdf'])
+                                                        <button type="button" class="btn btn-link btn-sm p-0 ms-1" wire:click="flip({{ $index }})" title="Cambia tra entrata e uscita" aria-label="Cambia tra entrata e uscita: {{ $row['description'] }}"><i class="bi bi-arrow-left-right" aria-hidden="true"></i></button>
+                                                    @endif
+                                                </td>
                                             </tr>
                                         @empty
                                             <tr><td colspan="5" class="text-body-secondary">Nessun movimento.</td></tr>

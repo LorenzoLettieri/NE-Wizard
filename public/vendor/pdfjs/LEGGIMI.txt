@@ -1,0 +1,3 @@
+pdf.js 6.5.438 (pacchetto npm pdfjs-dist, cartella legacy/build), licenza Apache 2.0.
+Serve a leggere nel browser i PDF della banca. I file .mjs sono rinominati in .js perché non tutti i server web
+inviano il tipo giusto per .mjs. Per aggiornarlo: npm pack pdfjs-dist e copia dei due file.

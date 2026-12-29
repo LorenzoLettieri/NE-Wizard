@@ -31,6 +31,25 @@ final class Iban
         return $remainder === 1;
     }
 
+    /** Il primo IBAN valido dentro un testo, anche scritto a gruppi di quattro cifre */
+    public static function find(string $text): ?string
+    {
+        preg_match_all('/\b[A-Z]{2}\s?\d{2}(?:\s?[A-Z0-9]){11,30}/', mb_strtoupper($text), $matches);
+
+        foreach ($matches[0] as $match) {
+            $iban = (string) self::normalize($match);
+
+            // Dopo un IBAN italiano può seguire altro testo: contano i primi 27 caratteri
+            foreach (str_starts_with($iban, 'IT') ? [substr($iban, 0, 27), $iban] : [$iban] as $candidate) {
+                if (self::isValid($candidate)) {
+                    return $candidate;
+                }
+            }
+        }
+
+        return null;
+    }
+
     /** Impronta con la chiave dell'applicazione: chi legge solo il database non può risalire all'IBAN per tentativi */
     public static function hash(?string $value): ?string
     {
