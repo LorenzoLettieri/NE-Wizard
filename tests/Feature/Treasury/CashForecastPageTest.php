@@ -217,4 +217,20 @@ class CashForecastPageTest extends BillingTestCase
 
         $this->fail('L\'operazione doveva essere rifiutata.');
     }
+
+    public function test_a_planned_expense_already_in_the_forecast_is_reported(): void
+    {
+        $this->transfer(70000, '2026-12-20', ['beneficiary_name' => 'Mario Rossi']);
+        \App\Models\RecurringExpense::create(['name' => 'Affitto ufficio', 'amount' => '800', 'day_of_month' => 5, 'active_from' => '2026-01-01', 'active_until' => '2027-01-01']);
+        $expense = fn (string $description, string $amount, string $day) => \App\Models\PlannedExpense::create(['description' => $description, 'amount' => $amount, 'planned_on' => $day])->id;
+        $transfer = $expense('Compenso Mario Rossi', '700', '2026-12-30');
+        $rent = $expense('Affitto', '750', '2027-01-10');
+        $expense('Compenso Mario Rossi', '650', '2026-12-30');
+        $expense('Affitto', '750', '2027-02-10');
+        $page = Livewire::actingAs($this->admin())->test(PlannedExpensesManager::class);
+
+        $this->assertSame([$transfer, $rent], array_keys($page->viewData('doubles')));
+        $page->call('toggle', $transfer);
+        $this->assertSame([$rent], array_keys($page->viewData('doubles')));
+    }
 }

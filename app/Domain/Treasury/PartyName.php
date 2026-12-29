@@ -47,6 +47,15 @@ final class PartyName
         return self::same($first, $second) || (min(strlen($a), strlen($b)) >= self::MIN_PREFIX && (str_starts_with($a, $b) || str_starts_with($b, $a)));
     }
 
+    /** Due descrizioni della stessa spesa: hanno in comune due parole, o l'unica che conta */
+    public static function shareWords(string $first, string $second): bool
+    {
+        $words = fn (string $text) => array_unique(array_filter(explode(' ', self::normalize($text)), fn (string $word) => strlen($word) > 3));
+        $a = $words($first);
+
+        return $a !== [] && count(array_intersect($a, $words($second))) >= min(2, count($a));
+    }
+
     /** Un nome scritto tutto maiuscolo dalla banca, come lo si scrive in rubrica */
     public static function display(string $name): string
     {

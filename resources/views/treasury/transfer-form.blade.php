@@ -7,7 +7,7 @@
         </div>
         <div class="row justify-content-center">
             <div class="col-12 mt-3">
-                <h1 class="text-center mx-3">{{ $transfer ? 'Modifica bonifico' : 'Registra bonifico' }}</h1>
+                <h1 class="text-center mx-3">{{ $transfer ? 'Modifica bonifico' : 'Registra bonifico' }} <x-billing.help topic="bonifici" /></h1>
                 <p class="text-center text-body-secondary mb-0">Per tenere traccia dei bonifici già disposti dal sito della banca: NEwizard non li esegue.</p>
             </div>
             <livewire:bank-transfer-form :transfer="$transfer"></livewire:bank-transfer-form>

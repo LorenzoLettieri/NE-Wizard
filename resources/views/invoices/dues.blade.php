@@ -5,7 +5,7 @@
     <div class="container-fluid">
         <div class="row justify-content-center">
             <div class="col-12 mt-3">
-                <h1 class="text-center">Scadenzario</h1>
+                <h1 class="text-center">Scadenzario <x-billing.help topic="scadenzario" /></h1>
                 <ul class="nav nav-pills justify-content-center my-3">
                     <li class="nav-item"><a class="nav-link {{ $isReceived ? '' : 'active' }}" @unless ($isReceived) aria-current="page" @endunless href="{{ route('fatture.scadenze') }}">Da incassare</a></li>
                     <li class="nav-item"><a class="nav-link {{ $isReceived ? 'active' : '' }}" @if ($isReceived) aria-current="page" @endif href="{{ route('fatture.scadenze', ['direzione' => 'ricevute']) }}">Da pagare</a></li>

@@ -30,6 +30,9 @@
                         <label class="form-check-label" for="planned-{{ $expense->id }}">
                             <span class="fw-semibold">{{ $expense->description }}</span>
                             <span class="d-block small text-body-secondary">{{ Cents::format($expense->cents()) }}, {{ $expense->planned_on->format('d/m/Y') }}{{ $expense->is_counted ? '' : ' · non contata' }}</span>
+                            @isset ($doubles[$expense->id])
+                                <span class="d-block small text-warning-emphasis"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ $doubles[$expense->id] }}</span>
+                            @endisset
                         </label>
                     </span>
                     <span class="d-flex gap-2">

@@ -2,7 +2,7 @@
     <div class="container-fluid">
         <div class="row justify-content-center">
             <div class="col-12 mt-3 d-flex justify-content-center align-items-center">
-                <h1 class="text-center mx-3">Movimenti bancari</h1>
+                <h1 class="text-center mx-3">Movimenti bancari <x-billing.help topic="movimenti" /></h1>
                 @if (auth()->user()->canEditTreasury())
                     <a class="btn btn-outline-primary mx-2" href="{{ route('tesoreria.import') }}"><i class="bi bi-upload"></i> Import</a>
                 @endif

@@ -120,6 +120,7 @@ Route::middleware(['auth', 'permission:fatture.access'])->group(function () {
     Route::get('/fatture/scadenze', [InvoiceController::class, 'dues'])->name('fatture.scadenze');
     Route::get('/fatture/contatti', [BillingController::class, 'contacts'])->name('fatture.contatti');
     Route::delete('/fatture/contatti/{contact}', [BillingController::class, 'deleteContact'])->name('fatture.contatti.delete')->middleware('permission:fatture.delete');
+    Route::view('/fatture/guida', 'billing.guide')->name('fatture.guida');
     Route::get('/fatture/copia', [BillingController::class, 'downloadBackup'])->name('fatture.copia');
     Route::get('/fatture/impostazioni', [BillingController::class, 'settings'])->name('fatture.impostazioni')->middleware('permission:fatture.edit|tesoreria.edit');
 });

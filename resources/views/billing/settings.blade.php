@@ -2,7 +2,7 @@
     <div class="container">
         <div class="row justify-content-center">
             <div class="col-12 mt-3">
-                <h1 class="text-center">Impostazioni fatturazione</h1>
+                <h1 class="text-center">Impostazioni fatturazione <x-billing.help topic="impostazioni" /></h1>
             </div>
             @if (auth()->user()->canEditInvoices())
                 <div class="col-12 col-lg-8 my-3">

@@ -7,7 +7,7 @@
         </div>
         <div class="row justify-content-center">
             <div class="col-12 mt-3">
-                <h1 class="text-center mx-3">Importa fatture</h1>
+                <h1 class="text-center mx-3">Importa fatture <x-billing.help topic="importa-fatture" /></h1>
             </div>
             <livewire:invoice-import-form></livewire:invoice-import-form>
         </div>

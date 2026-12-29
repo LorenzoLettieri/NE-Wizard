@@ -2,7 +2,7 @@
     <div class="container-fluid">
         <div class="row justify-content-center">
             <div class="col-12 mt-3 d-flex justify-content-center align-items-center">
-                <h1 class="text-center mx-3">Fatture</h1>
+                <h1 class="text-center mx-3">Fatture <x-billing.help topic="dove" /></h1>
 
                 @can('create', \App\Models\Invoice::class)
                 <div>

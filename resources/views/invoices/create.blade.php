@@ -7,7 +7,7 @@
         </div>
         <div class="row justify-content-center">
             <div class="col-12 mt-3">
-                <h1 class="text-center mx-3">Registra fattura</h1>
+                <h1 class="text-center mx-3">Registra fattura <x-billing.help topic="registra-fattura" /></h1>
                 <p class="text-center text-body-secondary mb-0">Per le fatture già fatte con il gestionale o ricevute da un fornitore.</p>
             </div>
             <livewire:invoice-form></livewire:invoice-form>

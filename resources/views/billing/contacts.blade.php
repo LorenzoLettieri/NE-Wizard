@@ -2,7 +2,7 @@
     <div class="container-fluid">
         <div class="row justify-content-center">
             <div class="col-12 mt-3 d-flex justify-content-center align-items-center">
-                <h1 class="text-center mx-3">Rubrica</h1>
+                <h1 class="text-center mx-3">Rubrica <x-billing.help topic="rubrica" /></h1>
 
                 @can('create', \App\Models\BillingContact::class)
                 <div>

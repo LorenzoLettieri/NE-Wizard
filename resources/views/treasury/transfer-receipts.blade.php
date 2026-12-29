@@ -7,7 +7,7 @@
         </div>
         <div class="row justify-content-center">
             <div class="col-12 mt-3">
-                <h1 class="text-center mx-3">Carica ricevute dei bonifici</h1>
+                <h1 class="text-center mx-3">Carica ricevute dei bonifici <x-billing.help topic="bonifici" /></h1>
             </div>
             <livewire:bank-transfer-receipts-form></livewire:bank-transfer-receipts-form>
         </div>

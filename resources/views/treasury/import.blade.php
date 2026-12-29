@@ -7,7 +7,7 @@
         </div>
         <div class="row justify-content-center">
             <div class="col-12 mt-3">
-                <h1 class="text-center mx-3">Importa estratto conto</h1>
+                <h1 class="text-center mx-3">Importa estratto conto <x-billing.help topic="estratto-conto" /></h1>
             </div>
             <livewire:bank-statement-import-form></livewire:bank-statement-import-form>
         </div>

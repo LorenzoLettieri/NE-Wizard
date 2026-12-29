@@ -131,6 +131,8 @@
                         <li><hr class="dropdown-divider"></li>
                         <li><a class="dropdown-item" href="{{route('fatture.impostazioni')}}">Impostazioni</a></li>
                         @endif
+                        <li><hr class="dropdown-divider"></li>
+                        <li><a class="dropdown-item" href="{{route('fatture.guida')}}">Guida</a></li>
                     </ul>
                 </li>
                 @endif
