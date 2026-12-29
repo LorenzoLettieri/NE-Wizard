@@ -1,6 +1,6 @@
 # Modulo Fatturazione: design
 
-Stato: approvata il 28/12/2026; fasi 1–4 sviluppate su `main`, con le [differenze](#differenze-dalla-spec) indicate in fondo. Restano i PDF della banca e la fase 5. Le decisioni ancora aperte sono nella sezione [Decisioni](#decisioni).
+Stato: approvata il 28/12/2026; fasi 1–4 sviluppate su `main`, con le [differenze](#differenze-dalla-spec) indicate in fondo. Il 29/12/2026 è stata chiesta la parità di funzioni con il pacchetto: aggiunti lettura dei PDF, analisi per nome, stampa, copia dei dati e guida. Restano la prova dei PDF su file reali e la fase 5. Le decisioni ancora aperte sono nella sezione [Decisioni](#decisioni).
 
 ## Obiettivo
 
@@ -21,13 +21,13 @@ A lavoro finito, chi si occupa dell'amministrazione può:
 - Emissione di fatture: composizione, numerazione, XML FatturaPA e invio all'Agenzia delle Entrate. Restano nel gestionale.
 - Collegamento diretto alla banca o al cassetto fiscale.
 - Contabilità ufficiale, bilancio, registri IVA.
-- Il manuale con ricerca incluso nel pacchetto: bastano brevi testi di aiuto nelle pagine.
 
 ## Decisioni
 
 ### Confermate
 
 - **Niente "Nuova fattura" e "Simula invio"** (28/12/2026). Nel pacchetto erano una prova. Le fatture si emettono con il gestionale e in NEwizard si registrano a mano o si importano dall'XML. Emetterle da NEwizard richiederebbe righe, numerazione, XML validato e un intermediario: sarebbe una spec separata.
+- **Parità di funzioni con il pacchetto** (29/12/2026), tranne "Nuova fattura" e "Simula invio". Le fatture continuano a diventare pagate solo dopo una conferma.
 - **Permessi normali del catalogo, admin compreso** (28/12/2026). Il ruolo `admin` riceve in automatico anche i permessi `tesoreria.*`, quindi vede movimenti bancari, stipendi e prelievo soci.
 
 ### Da confermare
@@ -38,7 +38,7 @@ La spec è scritta assumendo la colonna "Scelta adottata". Nessuna blocca la fas
 |---|---|---|---|
 | 1 | Il prototipo contiene già dati veri? | Sì: serve il comando di importazione | Il comando non si sviluppa |
 | 2 | Quando si collegano le fatture a lavorazioni e decommissioning? | Nella fase 5; il legame contatto–impresa nasce subito | La fase 5 si anticipa dopo la 1 |
-| 3 | Serve leggere i PDF Credem? | Sì, ma solo dopo una prova su file reali anonimizzati | Restano CSV ed Excel, i PDF si allegano soltanto |
+| 3 | Serve leggere i PDF Credem? | Sì, sviluppata; va ancora provata su file reali | Restano CSV ed Excel, i PDF si allegano soltanto |
 
 ## Permessi
 
@@ -56,6 +56,8 @@ Due gruppi nuovi in `App\Support\Authorization\PermissionCatalog`.
 | `tesoreria.soci` | Simulazione del prelievo soci | `tesoreria.access` |
 
 I movimenti bancari mostrano gli stipendi: per questo sono sotto `tesoreria.access` e non sotto `fatture.access`. Così si può far lavorare qualcuno sulle fatture senza mostrargli la banca.
+
+La copia dei dati contiene tutto il modulo, stipendi e IBAN compresi: per salvarla o ricaricarla servono tutti i permessi `fatture.*` e `tesoreria.*` (`User::canBackupBilling()`).
 
 Il ruolo `admin` li riceve tutti con `PermissionCatalog::sync()`, come ogni permesso non personale. Gli altri ruoli li ricevono dalla gestione ruoli.
 
@@ -219,9 +221,20 @@ Tutte seguono il modello di `DecommissioningImport`: carica, analizza senza scri
 
 ### PDF Credem
 
-Il pacchetto ricostruisce le righe dalla posizione del testo nella pagina: è la parte più fragile e il progetto non ha una libreria adatta.
+- Il browser estrae le parole con la loro posizione usando pdf.js, servito da `public/vendor/pdfjs`. Il PDF non passa da servizi esterni.
+- Il server ricostruisce righe e colonne in `App\Domain\Treasury\Pdf`, senza librerie nuove, e tratta il testo ricevuto come qualsiasi altro input non fidato.
+- **Estratto conto:** anche più estratti nello stesso file, ognuno con la verifica dei saldi. L'anteprima segnala conti che non tornano, estratti mancanti e mesi con le sole contabili; ogni riga si può saltare o cambiare di segno.
+- **Ricevute dei bonifici:** anche più PDF insieme o distinte con più bonifici. I dati si controllano prima di salvare e il PDF resta allegato. Un IBAN diverso da quello in rubrica si aggiorna solo con una spunta.
+- Le scansioni non si leggono: la pagina lo dice e il bonifico si può compilare a mano.
 
-Prima si fa una prova con almeno tre estratti conto e tre ricevute anonimizzati. Si procede solo se i saldi tornano su tutti i campioni; la nuova dipendenza va approvata. Fino ad allora il PDF si allega e i dati del bonifico si inseriscono a mano.
+La lettura è stata provata solo con PDF inventati che imitano quelli della banca. Prima dell'uso vanno provati almeno tre estratti conto e tre ricevute reali: i saldi devono tornare su tutti.
+
+## Copia dei dati
+
+- Dalle impostazioni o con `php artisan fatturazione:copia {file}`: uno ZIP con tutte le tabelle del modulo e gli allegati.
+- Il ripristino mostra prima il confronto tra i dati attuali e quelli della copia, chiede di scrivere una parola di conferma e sostituisce tutto in una sola transazione.
+- Gli IBAN nel file sono in chiaro, così la copia si ricarica anche con un'altra `APP_KEY`. Il file va conservato in un posto sicuro.
+- Dalla pagina si caricano copie fino a 60 MB; quelle più grandi con `php artisan fatturazione:ripristina {file}`.
 
 ## Abbinamenti
 
@@ -246,9 +259,13 @@ Nuovo menu "Fatturazione" nella navbar, visibile in base ai permessi. Le 13 sche
 | Scadenzario e costo dei ritardi | `/fatture/scadenze` | `fatture.access` |
 | Rubrica | `/fatture/contatti` | `fatture.access` |
 | Report fatturato | `/reports/fatturato` | `fatture.access` |
+| Clienti, fornitori, spese e bonifici per nome | `/reports/clienti-fornitori` | `tesoreria.access` |
+| Guida con ricerca | `/fatture/guida` | `fatture.access` |
+| Copia dei dati | nelle impostazioni, `/fatture/copia` | tutti quelli del modulo |
 | Movimenti e abbinamenti | `/tesoreria/movimenti` | `tesoreria.access` |
 | Importa estratto conto | `/tesoreria/import` | `tesoreria.edit` |
 | Bonifici | `/tesoreria/bonifici` | `tesoreria.access` |
+| Leggi le ricevute dei bonifici | `/tesoreria/bonifici/import` | `tesoreria.edit` |
 | Previsione di cassa | `/tesoreria/previsione` | `tesoreria.access` |
 | Report costi e autonomia | `/reports/tesoreria` | `tesoreria.access` |
 | Prelievo soci | `/reports/prelievo-soci` | `tesoreria.soci` |
@@ -256,7 +273,7 @@ Nuovo menu "Fatturazione" nella navbar, visibile in base ai permessi. Le 13 sche
 - Elenchi con `DataTableComponent`, con le stesse impostazioni di `GbxTable` (intestazione fissa, colonna azioni, filtri).
 - Grafici con ApexCharts, come nel Report Operatori.
 - Dati azienda, categorie e tassi stanno in una pagina impostazioni del modulo, con permesso `tesoreria.edit`. In fase 1 i dati azienda si modificano con `fatture.edit`.
-- Al posto dei PDF generati nel browser: export Excel e stile di stampa. Nessuna libreria nuova.
+- Al posto dei PDF generati nel browser: export Excel e pulsante Stampa, da cui si salva anche in PDF. Nessuna libreria nuova.
 
 ## Migrazione dal prototipo
 
@@ -335,6 +352,7 @@ Ognuno ha un test dedicato:
 | Rischio | Contromisura |
 |---|---|
 | Formati bancari diversi dal previsto | Scelta manuale delle colonne, verifica dei saldi, prova su file reali |
+| Copia dei dati letta da estranei | Permessi di tutto il modulo per crearla, avviso nella pagina |
 | Perdita di `APP_KEY`: gli IBAN cifrati diventano illeggibili | Conservare la chiave insieme alla procedura di backup, ma separata dai dati |
 | Numeri presi per contabilità ufficiale | Avvisi nelle pagine di stima e nei report |
 | Tassi di mora non aggiornati | Avviso quando l'ultimo tasso inserito ha più di sei mesi |
@@ -351,5 +369,8 @@ Scelte fatte durante lo sviluppo:
 - Un movimento in uscita si collega anche a una voce ricorrente o a una spesa presunta, con proposta quando importo e periodo indicano una sola spesa.
 - La previsione segnala le fatture ricevute da pagare, ma non le sottrae: spesso sono già tra le voci ricorrenti e si conterebbero due volte.
 - I tassi di inflazione e di mora partono vuoti: finché mancano, la pagina lo dice e non calcola.
-- Il prelievo soci mostra anche quanto si può prelevare subito e alla fine dei mesi previsti.
+- Il prelievo soci mostra anche quanto si può prelevare subito e alla fine dei mesi previsti, e il confronto con e senza tasse.
+- Il report fatturato mostra i costi dell'anno accanto al fatturato, ma solo a chi ha `tesoreria.access`.
+- La previsione avvisa quando una spesa o un bonifico in attesa sembra già uscito dal conto, perché verrebbe contato due volte.
+- Da un estratto conto in PDF si aggiungono in rubrica solo i contatti nuovi: l'IBAN di quelli esistenti si aggiorna dalle ricevute.
 - La migrazione dal prototipo non inventa collegamenti: una fattura segnata saldata con un movimento più piccolo resta aperta per la differenza, ed è elencata.

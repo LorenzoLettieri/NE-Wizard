@@ -41,5 +41,5 @@ Si lavora su `main`, un commit per gruppo di task, con i test nello stesso commi
 
 ## Fuori da questo piano
 
-- Lettura dei PDF Credem: servono campioni reali anonimizzati e l'approvazione di una dipendenza.
+- Lettura dei PDF Credem, analisi per nome, stampa, copia dei dati e guida: aggiunte il 29/12/2026, descritte nella spec. Manca la prova dei PDF su campioni reali.
 - Fase 5 (collegamento a lavorazioni e decommissioning): richiede una spec propria.
