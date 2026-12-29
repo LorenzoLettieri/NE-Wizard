@@ -4,7 +4,7 @@
     use App\Support\Billing\BillingClock;
     use App\Support\Billing\Wording;
 @endphp
-<div>
+<div x-data="billingSearch()">
     <x-billing.notice :text="$notice" :is-error="$noticeIsError" />
 
     @if ($canEdit)
@@ -17,6 +17,7 @@
     @if ($invoices->isEmpty())
         <p>Nessuna fattura emessa.</p>
     @else
+        <x-billing.search label="Cerca cliente o numero" />
         <table class="stack">
             <thead>
                 <tr><th>Numero</th><th>Data</th><th>Cliente</th><th class="num">Totale</th><th>Stato</th><th>Azioni</th></tr>
@@ -27,7 +28,7 @@
                         $due = $invoice->dues->first();
                         $isCollected = $due?->isCollected() === true;
                     @endphp
-                    <tr wire:key="invoice-{{ $invoice->id }}">
+                    <tr wire:key="invoice-{{ $invoice->id }}" data-search="{{ mb_strtolower($invoice->number.' '.$invoice->counterparty_name) }}" x-show="found($el)">
                         <td data-label="Numero">{{ $invoice->number }}</td>
                         <td data-label="Data">{{ Wording::date($invoice->issued_on) }}</td>
                         <td data-label="Cliente">{{ $invoice->counterparty_name }}{{ $invoice->isCreditNote() ? ' (nota di credito)' : '' }}</td>

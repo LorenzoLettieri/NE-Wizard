@@ -77,6 +77,15 @@ class BankTransaction extends Model
         return $query->where('bank_transactions.amount', '<', 0);
     }
 
+    /**
+     * Movimenti ancora da spiegare: senza fattura né voce ricorrente. Restano fuori i giri tra i propri conti
+     * e le uscite già riconosciute in un bonifico archiviato.
+     */
+    public function scopeUnlinked(Builder $query): Builder
+    {
+        return $query->where('is_internal_transfer', false)->whereNull('recurring_expense_id')->doesntHave('payments')->doesntHave('transfer');
+    }
+
     public function cents(): int
     {
         return Cents::from($this->amount);

@@ -98,4 +98,15 @@
             </div>
         </x-billing.dialog>
     @endif
+
+    {{-- In fondo alla finestra, così si vede dovunque sia la riga appena spuntata --}}
+    <div class="undo" role="status">
+        @if ($undo)
+            <div class="inline">
+                <span>{{ $undo['text'] }}</span>
+                <button type="button" wire:click="undoCollected" wire:loading.attr="disabled">Annulla</button>
+                <button type="button" wire:click="closeUndo" aria-label="Chiudi il messaggio">✕</button>
+            </div>
+        @endif
+    </div>
 </div>

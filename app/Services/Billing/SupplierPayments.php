@@ -41,6 +41,12 @@ final class SupplierPayments
                 && ($transfer->billing_contact_id === $invoice->billing_contact_id || PartyName::same($transfer->beneficiary_name, $invoice->counterparty_name)));
     }
 
+    /** Nessun bonifico trovato e qualcosa da pagare. Un bonifico ancora in attesa è già stato fatto */
+    public function isUnpaid(Invoice $invoice): bool
+    {
+        return ! $invoice->isCreditNote() && Cents::from($invoice->payable_amount) > 0 && $this->transferFor($invoice) === null;
+    }
+
     /** @return Collection<int, Collection<int, Invoice>>  id del bonifico => fatture pagate */
     public function invoicesByTransfer(): Collection
     {

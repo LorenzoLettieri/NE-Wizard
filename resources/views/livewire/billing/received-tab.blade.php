@@ -4,19 +4,22 @@
     use App\Support\Billing\BillingTab;
     use App\Support\Billing\Wording;
 @endphp
-<div x-data="{ search: '' }">
+<div x-data="billingSearch()">
     <x-billing.notice :text="$notice" :is-error="$noticeIsError" />
 
     @if ($canImport)
         <div class="inline" style="margin-bottom: 12px"><a class="button" href="{{ BillingTab::Import->url() }}">Importa lo ZIP dell'Agenzia</a></div>
     @endif
-    <label style="max-width: 420px; margin-bottom: 12px">Cerca fornitore o numero<input type="search" x-model="search"></label>
+    <x-billing.search label="Cerca fornitore o numero" />
+    @if ($payments)
+        <label class="inline" style="margin-bottom: 12px"><input type="checkbox" wire:model.live="onlyUnpaid"> <span>Solo da pagare <span class="muted">(nessun bonifico trovato)</span></span></label>
+    @endif
 
     @forelse ($suppliers as $invoices)
         @php
             $supplier = $invoices->first()->contact;
         @endphp
-        <details open data-search="{{ mb_strtolower($supplier->name.' '.$invoices->pluck('number')->implode(' ')) }}" x-show="$el.dataset.search.includes(search.toLowerCase())">
+        <details open wire:key="supplier-{{ $supplier->id }}" data-search="{{ mb_strtolower($supplier->name.' '.$invoices->pluck('number')->implode(' ')) }}" x-show="found($el)">
             <summary>
                 <span>{{ $supplier->name }} <span class="muted">P.IVA {{ $supplier->vat_number ?? $supplier->tax_code }}, fatture: {{ $invoices->count() }}</span></span>
                 <span class="num">{{ Cents::format($invoices->sum(fn (Invoice $invoice) => $invoice->signedCents('total_amount'))) }}</span>
@@ -27,7 +30,7 @@
                 </thead>
                 <tbody>
                     @foreach ($invoices as $invoice)
-                        <tr>
+                        <tr wire:key="received-{{ $invoice->id }}">
                             <td data-label="Numero">{{ $invoice->number }}@if ($note = $invoice->hasLockedAmounts() ? $invoice->source_file : ($invoice->description ?? $invoice->source_file))<div class="muted">{{ $note }}</div>@endif</td>
                             <td data-label="Data">{{ Wording::date($invoice->issued_on) }}</td>
                             <td data-label="Scadenza">{{ Wording::date($invoice->dues->last()?->due_on) }}</td>
@@ -47,6 +50,6 @@
             </table>
         </details>
     @empty
-        <p>Nessuna fattura ricevuta.</p>
+        <p>{{ $onlyUnpaid ? 'Nessuna fattura da pagare.' : 'Nessuna fattura ricevuta.' }}</p>
     @endforelse
 </div>

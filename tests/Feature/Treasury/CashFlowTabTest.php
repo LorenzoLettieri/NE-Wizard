@@ -120,7 +120,11 @@ class CashFlowTabTest extends BillingTestCase
         $this->assertSame(['Stipendi', 150050, 31], [$expense->name, $expense->cents(), $expense->day_of_month]);
         $this->assertSame('2026-02-28', $expense->dateIn(CarbonImmutable::parse('2026-02-01'))->toDateString());
 
-        $tab->call('setAmount', $id, 'abc')->assertSee('non è un numero valido, per ora non è contato')->call('setDay', $id, '40');
+        foreach ([['rename', 'Stipendi'], ['setAmount', ''], ['setAmount', '10'], ['setDay', '31'], ['setActive', true], ['setPaid', true]] as [$action, $value]) {
+            $tab->call($action, $id, $value)->assertDispatched('expense-saved', id: $id);
+        }
+
+        $tab->call('setAmount', $id, 'abc')->assertNotDispatched('expense-saved')->assertSee('non è un numero valido, per ora non è contato')->call('setDay', $id, '40');
         $this->assertSame([null, 31], [$expense->refresh()->amount, $expense->day_of_month]);
 
         $tab->call('askDelete', $id)->assertSee('Eliminare «Stipendi»?')->call('delete');

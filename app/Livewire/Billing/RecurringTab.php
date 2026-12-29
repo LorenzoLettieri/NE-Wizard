@@ -36,6 +36,7 @@ class RecurringTab extends Tab
     public function rename(int $id, string $name): void
     {
         $this->expense($id)->update(['name' => mb_substr(trim($name), 0, 255)]);
+        $this->confirmSaved($id);
     }
 
     public function setAmount(int $id, string $amount): void
@@ -45,24 +46,33 @@ class RecurringTab extends Tab
         $isValid = $cents !== null && $cents >= 0;
 
         $expense->update(['amount' => $isValid ? Cents::toDecimal($cents) : null]);
-        $isValid || trim($amount) === '' ? $this->notice = null : $this->complain("{$expense->label()}: l'importo non è un numero valido, per ora non è contato.");
+
+        if ($isValid || trim($amount) === '') {
+            $this->notice = null;
+            $this->confirmSaved($id);
+        } else {
+            $this->complain("{$expense->label()}: l'importo non è un numero valido, per ora non è contato.");
+        }
     }
 
     public function setDay(int $id, string $day): void
     {
         $day = (int) $day;
         $this->expense($id)->update(['day_of_month' => $day > 0 ? min($day, 31) : null]);
+        $this->confirmSaved($id);
     }
 
     /** Vale anche per i mesi dopo, finché non si cambia di nuovo */
     public function setActive(int $id, bool $isActive): void
     {
         $this->expense($id)->setMonth($this->chosenMonth(), ['is_active' => $isActive]);
+        $this->confirmSaved($id);
     }
 
     public function setPaid(int $id, bool $isPaid): void
     {
         $this->expense($id)->setMonth($this->chosenMonth(), ['paid' => $isPaid]);
+        $this->confirmSaved($id);
     }
 
     public function askDelete(int $id): void
@@ -83,6 +93,12 @@ class RecurringTab extends Tab
             $expense->delete();
             $this->reset(['deletingId', 'notice']);
         }
+    }
+
+    /** Mostra per un attimo "Salvato" accanto alla voce */
+    private function confirmSaved(int $id): void
+    {
+        $this->dispatch('expense-saved', id: $id);
     }
 
     private function expense(int $id): RecurringExpense

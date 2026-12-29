@@ -40,12 +40,44 @@ final class InvoiceMatcher
     }
 
     /**
+     * Le rate citate per numero, senza guardare l'importo: a scegliere è la persona.
+     * Se il numero si ripete ogni anno vale la fattura più recente, se ha più rate la prima da incassare.
+     *
+     * @param  list<OpenDue>  $dues  dalla scadenza più vicina
+     * @return list<OpenDue>
+     */
+    public static function citedDues(BankMovement $movement, array $dues): array
+    {
+        $cited = self::citing($movement, array_values(array_filter($dues, fn (OpenDue $due) => $due->issuedOn->lte($movement->bookedOn))));
+        $latest = [];
+
+        foreach (self::named($movement, $cited) ?: $cited as $due) {
+            $number = InvoiceCitation::progressive($due->number, $due->issuedOn->year) ?? $due->number;
+
+            if (! isset($latest[$number]) || $due->issuedOn->gt($latest[$number]->issuedOn)) {
+                $latest[$number] = $due;
+            }
+        }
+
+        return array_values($latest);
+    }
+
+    /**
+     * @param  list<OpenDue>  $dues
+     * @return list<OpenDue>
+     */
+    private static function citing(BankMovement $movement, array $dues): array
+    {
+        return array_values(array_filter($dues, fn (OpenDue $due) => InvoiceCitation::isCitedIn($movement->description, $due->number, $due->issuedOn->year)));
+    }
+
+    /**
      * @param  list<OpenDue>  $dues
      * @return list<OpenDue>
      */
     private static function cited(BankMovement $movement, array $dues): array
     {
-        $cited = array_values(array_filter($dues, fn (OpenDue $due) => InvoiceCitation::isCitedIn($movement->description, $due->number, $due->issuedOn->year)));
+        $cited = self::citing($movement, $dues);
         $named = self::named($movement, $cited);
 
         // Chi paga può scrivere un nome diverso da quello in rubrica: il numero e l'importo esatto bastano

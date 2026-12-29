@@ -67,13 +67,14 @@
 <li>Controlla che il totale in basso sia uguale a quello della fattura, poi clicca <strong>Salva</strong>.</li>
 </ol>
 <p>Se il pagamento è già tra i movimenti della banca, con lo stesso numero e lo stesso importo, la fattura diventa <strong>Incassata</strong> da sola. Hai sbagliato? Clicca <strong>Modifica</strong>.</p>
+<p>Per ritrovare una fattura scrivi il cliente o il numero nella casella di ricerca.</p>
 <p><img alt="La finestra per inserire una fattura già emessa, con dati di esempio" src="/images/billing/fattura-emessa.png" loading="lazy"></p>
 <h3 id="manuale-9">Vedere chi deve ancora pagare</h3>
 <p>Apri <strong>Scadenze fatture</strong>. In rosso trovi le fatture scadute e da quanti giorni.</p>
 <ul>
 <li><strong>Elenco scadenze</strong> mostra una fattura per riga.</li>
 <li><strong>Mese per mese</strong> mostra quanto deve entrare ogni mese e il totale dell’anno. Clicca su un mese per vedere le sue fatture.</li>
-<li><strong>Incassata</strong>: metti la spunta quando il cliente ha pagato.</li>
+<li><strong>Incassata</strong>: metti la spunta quando il cliente ha pagato. Se hai sbagliato riga, clicca <strong>Annulla</strong> nel messaggio in basso.</li>
 <li><strong>Incasso previsto</strong>: cambia la data se sai che il cliente pagherà più tardi.</li>
 </ul>
 <p><img alt="La scheda Scadenze fatture, con dati di esempio" src="/images/billing/scadenze-fatture.png" loading="lazy"></p>
@@ -87,6 +88,7 @@
 <p>Le due percentuali, inflazione e interessi di mora, si possono cambiare. La mora va aggiornata a gennaio e a luglio. Prima di chiederla a un cliente, parlane con il responsabile.</p>
 <h3 id="manuale-11">Vedere le fatture dei fornitori</h3>
 <p>Apri <strong>Ricevute</strong> e clicca sul nome del fornitore. Se c’è il pulsante <strong>Scarica PDF</strong>, puoi aprire la fattura e stamparla.</p>
+<p>Con <strong>Solo da pagare</strong> restano le fatture per cui non è stato trovato un bonifico. Quelle pagate in un altro modo, per esempio con la carta, compaiono comunque.</p>
 <h2 id="manuale-13">Soldi in entrata e in uscita</h2>
 <h3 id="manuale-14">Sapere quanto avremo a fine mese</h3>
 <ol>
@@ -105,6 +107,7 @@
 <li><strong>Già pagata</strong>: metti la spunta quando i soldi sono usciti dal conto. Così la spesa non viene tolta due volte.</li>
 <li><strong>Aggiungi voce</strong>: crea una nuova spesa. Scrivi nome, importo e giorno del mese.</li>
 </ul>
+<p>Non serve salvare: dopo ogni modifica compare <strong>Salvato</strong> accanto alla voce.</p>
 <p>Controlla sempre di essere sul mese giusto: le spunte valgono per il mese scelto.</p>
 <h3 id="manuale-16">Provare una spesa prima di farla</h3>
 <ol>
@@ -115,6 +118,7 @@
 <p>Il saldo previsto cambia subito. Per vedere come sarebbe senza quella spesa, togli la spunta <strong>Conta</strong> e salva di nuovo.</p>
 <h3 id="manuale-17">Cercare un movimento del conto</h3>
 <p>Apri <strong>Movimenti banca</strong> e scrivi un nome o una parola nella casella di ricerca. <strong>Dare</strong> vuol dire soldi usciti, <strong>Avere</strong> soldi entrati.</p>
+<p>Con <strong>Solo da collegare</strong> restano i movimenti senza fattura, voce ricorrente o bonifico archiviato. Se un cliente ha scritto il numero della fattura, il pulsante <strong>Collega a</strong> la segna come incassata. Se l’importo è diverso, un avviso ti dice di quanto: collegandola risulta comunque pagata per intero.</p>
 <h2 id="manuale-18">Bonifici e analisi</h2>
 <h3 id="manuale-19">Vedere tutti i bonifici di una persona o di un’azienda</h3>
 <ol>
@@ -160,7 +164,7 @@
 <p>Il <strong>fatturato</strong> conta le fatture fatte ai clienti, anche se non sono ancora pagate. L’<strong>incassato</strong> conta solo i soldi arrivati sul conto. Per questo i due numeri sono diversi.</p>
 <p>Fatturato meno costi non è l’utile dell’azienda: quello lo calcola il commercialista.</p>
 <h2 id="manuale-24">Rubrica e dati azienda</h2>
-<p>La <strong>Rubrica</strong> contiene clienti e fornitori. Per correggere un dato clicca <strong>Modifica</strong>, per un nome nuovo clicca <strong>Aggiungi contatto</strong>. Molti contatti si aggiungono da soli quando carichi fatture e bonifici.</p>
+<p>La <strong>Rubrica</strong> contiene clienti e fornitori. Cerca per nome o partita IVA. Per correggere un dato clicca <strong>Modifica</strong>, per un nome nuovo clicca <strong>Aggiungi contatto</strong>. Molti contatti si aggiungono da soli quando carichi fatture e bonifici.</p>
 <p>Prima di pagare un fornitore, confronta sempre l’IBAN con quello scritto sulla sua fattura.</p>
 <p>In <strong>Dati azienda</strong> ci sono i dati della nostra società. Cambiali solo se te lo chiede il responsabile.</p>
 <h3 id="manuale-25">Salvare una copia dei dati</h3>

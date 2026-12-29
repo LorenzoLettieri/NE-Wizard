@@ -4,6 +4,7 @@ namespace App\Services\Treasury;
 
 use App\Domain\Billing\Cents;
 use App\Domain\Treasury\BankMovement;
+use App\Domain\Treasury\InvoiceCitation;
 use App\Domain\Treasury\InvoiceMatcher;
 use App\Domain\Treasury\OpenDue;
 use App\Domain\Treasury\PendingTransfer;
@@ -50,9 +51,7 @@ final class TransactionMatching
             ->orderBy('booked_on')->orderBy('id')
             ->get()->keyBy('id');
 
-        $movements = $transactions->map(fn (BankTransaction $transaction) => new BankMovement(
-            $transaction->id, $transaction->booked_on, $transaction->cents(), $transaction->description,
-        ))->values()->all();
+        $movements = $transactions->map(self::movement(...))->values()->all();
 
         $proposals = InvoiceMatcher::propose($movements, $dues, onlyCited: true);
 
@@ -186,6 +185,39 @@ final class TransactionMatching
         ]);
     }
 
+    /**
+     * Per le entrate non collegate che citano fatture da incassare: il collegamento già pronto, da confermare.
+     *
+     * @param  Collection<int, BankTransaction>  $transactions
+     * @return array<int, array{link: string, text: string, difference: int}> id del movimento => proposta;
+     *                                                                        difference è quanto è arrivato in più o in meno
+     */
+    public function citedLinks(Collection $transactions): array
+    {
+        $citing = $transactions->filter(fn (BankTransaction $transaction) => $transaction->isIncoming() && ! $transaction->is_internal_transfer
+            && $transaction->payments->isEmpty() && InvoiceCitation::numbersIn($transaction->description) !== []);
+        $openDues = $citing->isEmpty() ? [] : $this->openDues();
+        $links = [];
+
+        foreach ($citing as $transaction) {
+            $dues = InvoiceMatcher::citedDues(self::movement($transaction), $openDues);
+
+            if ($dues === []) {
+                continue;
+            }
+
+            $total = array_sum(array_map(fn (OpenDue $due) => $due->residualCents, $dues));
+            $numbers = implode(' + ', array_map(fn (OpenDue $due) => $due->number, $dues));
+            $links[$transaction->id] = [
+                'link' => self::invoiceLink(array_map(fn (OpenDue $due) => $due->id, $dues)),
+                'text' => (count($dues) === 1 ? "{$numbers}, {$dues[0]->contactName}, " : "{$numbers}, in tutto ").Cents::format($total),
+                'difference' => $transaction->cents() - $total,
+            ];
+        }
+
+        return $links;
+    }
+
     /** @return Collection<string, string>  collegamento => testo */
     public function recurringChoices(): Collection
     {
@@ -226,6 +258,11 @@ final class TransactionMatching
 
         return array_combine($links, array_map(fn (string $link) => $choices->get($link)
             ?? 'Fattura '.implode(' + ', array_map(fn (int $id) => $numbers->get($id, '?'), self::dueIds($link))), $links));
+    }
+
+    private static function movement(BankTransaction $transaction): BankMovement
+    {
+        return new BankMovement($transaction->id, $transaction->booked_on, $transaction->cents(), $transaction->description);
     }
 
     /** @param  list<int>  $dueIds */

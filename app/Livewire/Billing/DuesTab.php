@@ -69,6 +69,15 @@ class DuesTab extends Tab
 
     public ?string $formError = null;
 
+    /**
+     * Ultima spunta su "Incassata", finché si può annullare. Gli incassi sono cifrati: possono venire dalla banca,
+     * che chi vede solo le fatture non deve conoscere.
+     *
+     * @var array{text: string, data: string}|null
+     */
+    #[Locked]
+    public ?array $undo = null;
+
     protected function tab(): BillingTab
     {
         return BillingTab::Dues;
@@ -116,11 +125,39 @@ class DuesTab extends Tab
             return;
         }
 
+        $this->reset(['undo', 'notice']);
+
         try {
-            $isCollected ? $payments->collect($due, $this->user()) : $payments->reopen($due);
+            $change = $isCollected ? ['added' => $payments->collect($due, $this->user())->id] : ['removed' => $payments->reopen($due)];
+            $this->undo = [
+                'text' => "Fattura {$due->invoice->number} ".($isCollected ? 'segnata come incassata.' : 'di nuovo da incassare.'),
+                'data' => encrypt(['due' => $due->id] + $change),
+            ];
         } catch (BillingException $exception) {
             $this->complain($exception->getMessage());
         }
+    }
+
+    public function undoCollected(InvoicePayments $payments): void
+    {
+        if ($this->undo === null) {
+            return;
+        }
+
+        $change = decrypt($this->undo['data']);
+        $this->reset(['undo', 'notice']);
+        $due = $this->editableDue($change['due']);
+
+        try {
+            isset($change['added']) ? $payments->cancel($due, $change['added']) : $payments->restore($due, $change['removed']);
+        } catch (BillingException $exception) {
+            $this->complain($exception->getMessage());
+        }
+    }
+
+    public function closeUndo(): void
+    {
+        $this->undo = null;
     }
 
     public function add(): void
@@ -223,7 +260,7 @@ class DuesTab extends Tab
         if ($this->deletingId !== null) {
             $this->authorize('delete', $invoice = $this->schedule($this->deletingId)->invoice);
             $writer->delete($invoice);
-            $this->reset(['deletingId', 'notice']);
+            $this->reset(['deletingId', 'notice', 'undo']);
         }
     }
 

@@ -13,6 +13,18 @@
         <div id="tip" role="tooltip" hidden></div>
         @include('billing.print')
         <script>
+            // Dati di x-billing.search
+            window.billingSearch = () => ({
+                search: '',
+                found(row) {
+                    return row.dataset.search.includes(this.search.trim().toLowerCase());
+                },
+                isEmpty() {
+                    return this.search.trim() !== '' && ! [...this.$root.querySelectorAll('[data-search]')].some((row) => this.found(row));
+                },
+            });
+        </script>
+        <script>
             (() => {
                 const tip = document.getElementById('tip');
                 const hide = () => { tip.hidden = true; };

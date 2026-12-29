@@ -118,7 +118,8 @@
                     <li class="nav-item">
                         <form action="/logout" method="POST">
                             @csrf
-                            <button type="submit" class="btn btn-outline-light mx-2">Logout</button>
+                            {{-- Colori del tema: btn-outline-light sullo sfondo chiaro non si legge --}}
+                            <button type="submit" class="btn mx-2" style="--bs-btn-color: var(--bs-emphasis-color); --bs-btn-border-color: var(--bs-emphasis-color); --bs-btn-hover-color: var(--bs-body-bg); --bs-btn-hover-bg: var(--bs-emphasis-color); --bs-btn-hover-border-color: var(--bs-emphasis-color); --bs-btn-active-color: var(--bs-body-bg); --bs-btn-active-bg: var(--bs-emphasis-color); --bs-btn-active-border-color: var(--bs-emphasis-color)">Logout</button>
                         </form>
                     </li>
                 @endauth

@@ -120,6 +120,12 @@ Tutto il resto è stato confrontato scheda per scheda, con gli stessi dati, nei 
 | Mancano "Nuova fattura" e "Simula invio" | Deciso il 28/12/2026 |
 | Alcuni testi non citano più "Nuova fattura", il browser o il prototipo | Non sarebbero più veri |
 | Le schede stanno in una seconda navbar, senza logo, titolo e sottotitolo del pacchetto | Chiesto il 29/12/2026: logo e titolo erano già nella navbar di NEwizard |
+| La barra delle schede resta in alto mentre si scorre | Chiesto il 29/12/2026 |
+| Emesse e Rubrica hanno una ricerca | Come sopra; elenchi lunghi |
+| Ricevute: "Solo da pagare", cioè le fatture per cui non si trova un bonifico. Solo con `tesoreria.access` | Come sopra |
+| Scadenze: dopo la spunta "Incassata" un messaggio permette di annullare. Rimette anche il legame con il movimento della banca, se nel frattempo nulla è cambiato | Come sopra; prima la spunta agiva senza conferma |
+| Voci ricorrenti: "Salvato" accanto alla voce modificata | Come sopra |
+| Movimenti banca: "Solo da collegare" e "Collega a" per le fatture citate nella causale. Se l'importo è diverso lo dice, ma il collegamento resta una scelta della persona | Come sopra |
 | Le schede visibili dipendono dai permessi | Nel pacchetto tutti vedevano tutto |
 | In rubrica "Impresa in NEwizard" è un elenco, non un testo libero | Collega il contatto all'impresa vera |
 | La copia è uno ZIP; il `.json` del prototipo si può ancora ricaricare | Contiene anche gli allegati senza saturare la memoria |

@@ -18,6 +18,8 @@ class TransactionsTab extends Tab
 
     public string $search = '';
 
+    public bool $onlyUnlinked = false;
+
     #[Locked]
     public int $visible = self::PAGE;
 
@@ -27,6 +29,11 @@ class TransactionsTab extends Tab
     }
 
     public function updatedSearch(): void
+    {
+        $this->visible = self::PAGE;
+    }
+
+    public function updatedOnlyUnlinked(): void
     {
         $this->visible = self::PAGE;
     }
@@ -54,7 +61,10 @@ class TransactionsTab extends Tab
         $search = trim($this->search);
         $found = BankTransaction::query()
             ->when($search !== '', fn ($query) => $query->whereRaw("description like ? escape '!'", ['%'.preg_replace('/[!%_]/', '!$0', $search).'%']))
+            ->when($this->onlyUnlinked, fn ($query) => $query->unlinked())
             ->orderByDesc('booked_on')->orderBy('id');
+        $transactions = (clone $found)->with(BankTransaction::LINKS)->limit($this->visible)->get();
+        $canEdit = $this->user()->canEditTreasury();
         $incoming = BankTransaction::query()->incoming()->sum('amount');
         $outgoing = BankTransaction::query()->outgoing()->sum('amount');
 
@@ -64,10 +74,11 @@ class TransactionsTab extends Tab
             'incomingCents' => (int) round($incoming * 100),
             'outgoingCents' => (int) round(-$outgoing * 100),
             'balance' => $balances->fromBank(),
-            'count' => (clone $found)->count(),
-            'transactions' => $found->with(BankTransaction::LINKS)->limit($this->visible)->get(),
+            'count' => $found->count(),
+            'transactions' => $transactions,
+            'citedLinks' => $canEdit ? $matching->citedLinks($transactions) : [],
             'choices' => ['in' => $matching->invoiceChoices(), 'out' => $matching->recurringChoices()],
-            'canEdit' => $this->user()->canEditTreasury(),
+            'canEdit' => $canEdit,
         ]);
     }
 }

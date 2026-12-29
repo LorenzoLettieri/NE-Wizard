@@ -14,16 +14,23 @@ use Illuminate\Support\Collection;
  */
 class ReceivedTab extends Tab
 {
+    /** Solo le fatture per cui non si trova un bonifico */
+    public bool $onlyUnpaid = false;
+
     protected function tab(): BillingTab
     {
         return BillingTab::Received;
     }
 
-    /** @return Collection<int, Collection<int, Invoice>>  per fornitore in ordine alfabetico, dalla fattura più recente */
-    private function suppliers(): Collection
+    /**
+     * @param  SupplierPayments|null  $unpaidBy  per tenere solo le fatture da pagare
+     * @return Collection<int, Collection<int, Invoice>> per fornitore in ordine alfabetico, dalla fattura più recente
+     */
+    private function suppliers(?SupplierPayments $unpaidBy): Collection
     {
         return Invoice::query()->where('direction', Invoice::RECEIVED)->with(['contact', 'media', 'dues'])
             ->orderByDesc('issued_on')->orderByDesc('id')->get()->toBase()
+            ->when($unpaidBy, fn (Collection $invoices) => $invoices->filter(fn (Invoice $invoice) => $unpaidBy->isUnpaid($invoice)))
             ->groupBy('billing_contact_id')
             ->sortBy(fn (Collection $invoices) => mb_strtolower($invoices->first()->contact->name), SORT_NATURAL)
             ->values();
@@ -33,11 +40,12 @@ class ReceivedTab extends Tab
     {
         // I bonifici mostrano i movimenti del conto: senza i permessi della tesoreria la colonna non c'è
         $showsPayments = $this->user()->canViewTreasury();
+        $payments = $showsPayments ? app(SupplierPayments::class) : null;
 
         return view('livewire.billing.received-tab', [
-            'suppliers' => $this->suppliers(),
+            'suppliers' => $this->suppliers($this->onlyUnpaid ? $payments : null),
             'canImport' => BillingTab::Import->isOpenTo($this->user()),
-            'payments' => $showsPayments ? app(SupplierPayments::class) : null,
+            'payments' => $payments,
             'transfers' => $showsPayments ? app(TransferTracking::class) : null,
             'contacts' => $showsPayments ? app(ContactFinder::class) : null,
         ]);

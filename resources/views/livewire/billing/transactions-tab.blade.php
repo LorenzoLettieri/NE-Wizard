@@ -11,6 +11,7 @@
         <p>Nessun movimento. Carica un estratto conto da «Importa».</p>
     @else
         <label style="max-width: 420px; margin-bottom: 12px">Cerca nella descrizione<input type="search" wire:model.live.debounce.300ms="search"></label>
+        <label class="inline" style="margin-bottom: 12px"><input type="checkbox" wire:model.live="onlyUnlinked"> <span>Solo da collegare</span></label>
         <p style="font-weight: 600; margin-bottom: 4px">Dal {{ Wording::date($from) }} al {{ Wording::date($to) }}: dare {{ Cents::format($outgoingCents) }}, avere {{ Cents::format($incomingCents) }}</p>
         @if ($balance)
             <p style="margin-top: 0">Saldo calcolato al {{ Wording::date($balance['on']) }}: <b>{{ Cents::format($balance['cents']) }}</b> <span class="muted">Saldo della banca al {{ Wording::date($balance['from']) }} più i movimenti successivi.</span></p>
@@ -33,7 +34,14 @@
                             @if ($transaction->is_internal_transfer)<div class="muted">Giro sul tuo stesso conto, escluso dalle analisi</div>@endif
                             @if ($cited)<div class="muted">Cita: {{ implode(', ', array_map(fn (int $number) => "{$number}/A", $cited)) }}</div>@endif
                         </td>
-                        <td data-label="Collegato a"><x-billing.link-select :$link :$text :incoming="$cents > 0" :disabled="! $canEdit" :action="'$wire.setLink('.$transaction->id.', $event.target.value)'" /></td>
+                        <td data-label="Collegato a"><x-billing.link-select :$link :$text :incoming="$cents > 0" :disabled="! $canEdit" :action="'$wire.setLink('.$transaction->id.', $event.target.value)'" />
+                            @if ($proposal = $citedLinks[$transaction->id] ?? null)
+                                <button type="button" class="proposal" wire:click="setLink({{ $transaction->id }}, '{{ $proposal['link'] }}')" wire:loading.attr="disabled">Collega a {{ $proposal['text'] }}</button>
+                                @if ($proposal['difference'] !== 0)
+                                    <div class="warning">{{ Cents::format(abs($proposal['difference'])) }} in {{ $proposal['difference'] > 0 ? 'più' : 'meno' }}: collegando risulta comunque incassata per intero.</div>
+                                @endif
+                            @endif
+                        </td>
                         <td data-label="Dare" class="num">{{ $cents < 0 ? Cents::format(-$cents) : '' }}</td>
                         <td data-label="Avere" class="num">{{ $cents > 0 ? Cents::format($cents) : '' }}</td>
                     </tr>

@@ -54,6 +54,73 @@ class DuesTabTest extends BillingTestCase
         $this->assertNull($due->fresh()->expected_on);
     }
 
+    public function test_the_collected_flag_can_be_undone(): void
+    {
+        $due = $this->invoice(['number' => '7'])->dues->sole();
+
+        $tab = $this->tab()->call('setCollected', $due->id, true)->assertSee('Fattura 7 segnata come incassata.');
+        $tab->call('undoCollected')->assertSet('undo', null)->assertSet('notice', null);
+        $this->assertFalse($due->fresh()->isCollected());
+
+        $tab->call('setCollected', $due->id, true)->call('closeUndo')->assertDontSee('segnata come incassata')->call('undoCollected');
+        $this->assertTrue($due->fresh()->isCollected());
+    }
+
+    /** Togliere la spunta cancella il legame con la banca: annullando deve tornare com'era */
+    public function test_undoing_puts_back_the_bank_payment(): void
+    {
+        $due = $this->invoice(['number' => '7'])->dues->sole();
+        $transaction = $this->transaction(99000, '2026-12-10');
+        app(InvoicePayments::class)->collectFromBank($due, $transaction, $user = $this->admin());
+        $payment = fn () => $due->payments()->sole()->only(['amount', 'paid_on', 'source', 'bank_transaction_id', 'user_id']);
+        $before = $payment();
+
+        $tab = $this->tab()->call('setCollected', $due->id, false)->assertSee('Fattura 7 di nuovo da incassare.');
+        $this->assertFalse($due->fresh()->isCollected());
+        $tab->call('undoCollected')->assertSet('notice', null);
+        $this->assertEquals($before, $payment());
+        $this->assertSame($user->id, $before['user_id']);
+    }
+
+    public function test_it_does_not_undo_when_something_changed_meanwhile(): void
+    {
+        $due = $this->invoice(['number' => '7'])->dues->sole();
+        $other = $this->invoice(['number' => '8'])->dues->sole();
+        $payments = app(InvoicePayments::class);
+        $message = 'Non si può più annullare';
+
+        // Un'altra persona l'ha già riaperta
+        $tab = $this->tab()->call('setCollected', $due->id, true);
+        $payments->reopen($due);
+        $tab->call('undoCollected')->assertSee($message);
+
+        // Il bonifico nel frattempo paga un'altra fattura
+        $payments->collectFromBank($due, $transaction = $this->transaction(100000));
+        $tab->call('setCollected', $due->id, false)->assertDontSee($message);
+        $payments->collectFromBank($other, $transaction);
+        $tab->call('undoCollected')->assertSee($message);
+        $this->assertFalse($due->fresh()->isCollected());
+
+        // Il movimento non c'è più
+        $payments->reopen($other);
+        $payments->collectFromBank($due, $transaction);
+        $tab->call('setCollected', $due->id, false);
+        $transaction->delete();
+        $tab->call('undoCollected')->assertSee($message);
+        $this->assertFalse($due->fresh()->isCollected());
+    }
+
+    /** Chi vede solo le fatture non deve ricevere dati della banca, nemmeno nello stato della pagina */
+    public function test_the_undo_does_not_reveal_the_bank_payment(): void
+    {
+        $due = $this->invoice()->dues->sole();
+        app(InvoicePayments::class)->collectFromBank($due, $this->transaction(100000, '2026-11-13'));
+
+        $tab = Livewire::actingAs($this->userWith(P::FATTURE_ACCESS, P::FATTURE_EDIT))->test(DuesTab::class)->call('setCollected', $due->id, false);
+        $this->assertStringNotContainsString('bank_transaction_id', json_encode($tab->get('undo')));
+        $this->assertStringNotContainsString('2026-11-13', json_encode($tab->get('undo')));
+    }
+
     public function test_an_invoice_can_be_added_only_to_the_schedule(): void
     {
         $tab = $this->tab()->call('add')->assertSee('Fattura da incassare')

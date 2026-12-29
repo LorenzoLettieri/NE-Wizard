@@ -47,6 +47,9 @@
 .fatt .notice.ok { color: var(--ok) }
 .fatt .notice.bad { color: var(--bad) }
 
+.fatt .undo { position: sticky; bottom: 16px; z-index: 5; width: fit-content; max-width: 100%; margin: 0 auto }
+.fatt .undo > div { margin-top: 24px; padding: 8px 8px 8px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px #0004 }
+
 .fatt .fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px }
 .fatt .span-2 { grid-column: span 2 }
 .fatt .span-all { grid-column: 1 / -1 }
@@ -95,7 +98,10 @@
 .fatt .skipped td:nth-child(n+2) :is(input, select):not([type=checkbox]) { opacity: .5 }
 .fatt .recurring td:nth-child(3), .fatt .recurring td:nth-child(4) { width: 130px }
 .fatt .recurring td:nth-child(1), .fatt .recurring td:nth-child(5) { width: 100px }
+.fatt .recurring .saves { flex-wrap: nowrap }
+.fatt .recurring .saves > span { width: 5.5em; white-space: nowrap }
 .fatt .transactions td:nth-child(3) { width: 240px }
+.fatt .transactions .proposal { width: 100%; margin-top: 6px; text-align: left; color: var(--link) }
 .fatt .review td:nth-child(4) { width: 120px }
 .fatt .review td:nth-child(6) { width: 230px }
 .fatt .planned { display: grid; grid-template-columns: 52px minmax(0, 1fr) 120px 160px 44px; gap: 8px; align-items: end; margin-bottom: 10px }
@@ -104,7 +110,7 @@
 
 .fatt dialog { color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; width: min(820px, 94vw); max-height: 90vh; overflow: auto; padding: 22px }
 .fatt dialog::backdrop { background: #000a }
-.fatt #tip { position: fixed; z-index: 9; pointer-events: none; background: var(--ink); color: var(--bg); padding: 8px 11px; border-radius: 6px; font-size: 14px; max-width: 270px; white-space: pre-line }
+.fatt #tip { position: fixed; z-index: 950; pointer-events: none; background: var(--ink); color: var(--bg); padding: 8px 11px; border-radius: 6px; font-size: 14px; max-width: 270px; white-space: pre-line }
 
 .fatt #manuale { width: min(860px, 96vw); height: 92vh; max-height: 92vh; padding: 0; overflow: hidden }
 .fatt #manuale[open] { display: flex; flex-direction: column }

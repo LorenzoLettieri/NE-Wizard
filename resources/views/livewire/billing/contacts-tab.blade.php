@@ -5,7 +5,7 @@
     // In tabella il cliente legge "Entrambi" e "Altro", nella finestra la descrizione completa
     $shortRoles = ['entrambi' => 'Entrambi', 'altro' => 'Altro'] + BillingContact::ROLES;
 @endphp
-<div>
+<div x-data="billingSearch()">
     <x-billing.notice :text="$notice" :is-error="$noticeIsError" />
 
     <div class="inline" style="margin-bottom: 12px">
@@ -14,6 +14,7 @@
         @endif
         <span class="muted">Clienti: {{ $clientCount }}, fornitori: {{ $supplierCount }}</span>
     </div>
+    <x-billing.search label="Cerca nome o partita IVA" />
     <table class="stack">
         <thead>
             <tr><th>Nome</th><th>Ruolo</th><th>P.IVA</th><th>Telefono</th><th>Indirizzo</th><th>Codice SdI o PEC</th>@if ($canSeeIban)<th>IBAN</th>@endif<th></th></tr>
@@ -24,7 +25,7 @@
                     $street = implode(' ', array_filter([$contact->address, $contact->street_number]));
                     $city = implode(' ', array_filter([$contact->postal_code, $contact->city, $contact->province ? "({$contact->province})" : null]));
                 @endphp
-                <tr wire:key="contact-{{ $contact->id }}">
+                <tr wire:key="contact-{{ $contact->id }}" data-search="{{ mb_strtolower("{$contact->name} {$contact->vat_number} {$contact->tax_code}") }}" x-show="found($el)">
                     <td data-label="Nome">{{ $contact->name }}@if ($contact->company)<div class="muted">In NEwizard: {{ $contact->company->name }}</div>@endif @if ($contact->notes)<div class="muted">{{ $contact->notes }}</div>@endif</td>
                     <td data-label="Ruolo">{{ $shortRoles[$contact->role] ?? $contact->role }}</td>
                     <td data-label="P.IVA">{{ $contact->vat_number ?: $contact->tax_code }}</td>

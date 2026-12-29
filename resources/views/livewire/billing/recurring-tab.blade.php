@@ -19,13 +19,14 @@
                     $isPaid = $expense->isPaidIn($chosen);
                 @endphp
                 {{-- La chiave cambia con il mese: le spunte dell'altro mese non devono restare a schermo --}}
-                <tr wire:key="expense-{{ $expense->id }}-{{ $month }}" @class(['skipped' => ! $isActive]) x-data>
+                <tr wire:key="expense-{{ $expense->id }}-{{ $month }}" @class(['skipped' => ! $isActive]) x-data="{ saved: false, timer: null }"
+                    x-on:expense-saved.window="if ($event.detail.id === {{ $expense->id }}) { saved = true; clearTimeout(timer); timer = setTimeout(() => saved = false, 2500) }">
                     <td data-label="Attiva"><input type="checkbox" @checked($isActive) x-on:change="$wire.setActive({{ $expense->id }}, $event.target.checked)" aria-label="Attiva {{ $expense->name }}" @disabled(! $canEdit)></td>
                     <td data-label="Voce"><input value="{{ $expense->name }}" x-on:change="$wire.rename({{ $expense->id }}, $event.target.value)" maxlength="255" aria-label="Voce" @if ($expense->id === $newId) x-init="$el.focus()" @endif @disabled(! $canEdit)></td>
                     <td data-label="Importo €"><input inputmode="decimal" value="{{ $expense->amount === null ? '' : Cents::short($expense->cents()) }}" x-on:change="$wire.setAmount({{ $expense->id }}, $event.target.value)" aria-label="Importo" @disabled(! $canEdit)></td>
                     <td data-label="Giorno"><input inputmode="numeric" maxlength="2" value="{{ $expense->day_of_month }}" x-on:change="$wire.setDay({{ $expense->id }}, $event.target.value)" aria-label="Giorno del mese" @disabled(! $canEdit)></td>
                     <td data-label="Già pagata"><input type="checkbox" @checked($isPaid) x-on:change="$wire.setPaid({{ $expense->id }}, $event.target.checked)" aria-label="Già pagata {{ $expense->name }}" @disabled(! $canEdit)></td>
-                    <td data-label="Azioni">@if ($canEdit)<button type="button" class="danger" wire:click="askDelete({{ $expense->id }})">Elimina</button>@endif</td>
+                    <td data-label="Azioni">@if ($canEdit)<div class="inline saves"><button type="button" class="danger" wire:click="askDelete({{ $expense->id }})">Elimina</button><span class="positive" role="status" x-text="saved ? '✓ Salvato' : ''"></span></div>@endif</td>
                 </tr>
             @endforeach
         </tbody>

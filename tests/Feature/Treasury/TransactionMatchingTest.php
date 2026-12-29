@@ -168,6 +168,47 @@ class TransactionMatchingTest extends BillingTestCase
         $this->assertTrue($due->fresh()->isCollected());
     }
 
+    public function test_only_movements_to_link_are_listed(): void
+    {
+        $this->matching()->connect($this->transaction(100000, '2026-12-10', 'PAGATA'), 'f'.$this->invoice()->dues->sole()->id);
+        $rent = RecurringExpense::create(['name' => 'Affitto', 'amount' => '400.00']);
+        $this->matching()->connect($this->transaction(-40000, '2026-12-10', 'CANONE'), "v{$rent->id}");
+        $this->transaction(5000, '2026-12-10', 'GIRO', attributes: ['is_internal_transfer' => true]);
+        $this->transfer(70000, attributes: ['bank_transaction_id' => $this->transaction(-70000, '2026-12-10', 'ARCHIVIATO')->id]);
+        $this->transaction(3000, '2026-12-10', 'IGNOTA');
+        $this->transaction(-500, '2026-12-10', 'COMMISSIONI');
+
+        $tab = Livewire::actingAs($this->admin())->test(TransactionsTab::class);
+        $this->assertSame(6, $tab->viewData('count'));
+        $tab->set('onlyUnlinked', true);
+        $this->assertSame(['IGNOTA', 'COMMISSIONI'], $tab->viewData('transactions')->pluck('description')->all());
+        $tab->set('search', 'commi');
+        $this->assertSame(1, $tab->viewData('count'));
+    }
+
+    public function test_a_cited_invoice_is_linked_with_one_click(): void
+    {
+        $lastYear = $this->invoice(['number' => '21/A', 'issuedOn' => CarbonImmutable::parse('2025-11-01')]);
+        $first = $this->invoice(['number' => '21/A'])->dues->sole();
+        $second = $this->invoice(['number' => '22/A', 'totalCents' => 50000])->dues->sole();
+        $partial = $this->transaction(60000, '2026-12-10', 'Da CLIENTE; ACCONTO FT 21/A');
+        $both = $this->transaction(140000, '2026-12-11', 'Da CLIENTE; SALDO 21/A E 22/A');
+        $before = $this->transaction(60000, '2026-10-01', 'Da CLIENTE; SALDO 22/A');
+        $links = fn () => Livewire::actingAs($this->admin())->test(TransactionsTab::class);
+
+        $tab = $links()->assertSee("Collega a 21/A, Cliente Prova Srl, 1.000,00\u{00A0}€")->assertSee("400,00\u{00A0}€ in meno: collegando risulta comunque incassata per intero.")
+            ->assertSee("Collega a 21/A + 22/A, in tutto 1.500,00\u{00A0}€");
+        // Vale la 21/A dell'anno del bonifico, e una fattura non si paga prima di emetterla
+        $this->assertSame([$both->id => "f{$first->id}+f{$second->id}", $partial->id => "f{$first->id}"], array_map(fn (array $link) => $link['link'], $tab->viewData('citedLinks')));
+        $this->assertArrayNotHasKey($before->id, $tab->viewData('citedLinks'));
+
+        $tab->call('setLink', $both->id, $tab->viewData('citedLinks')[$both->id]['link'])->assertSet('notice', null);
+        $this->assertSame([true, true, false], [$first->fresh()->isCollected(), $second->fresh()->isCollected(), $lastYear->dues->sole()->isCollected()]);
+
+        $reader = $this->userWith(P::FATTURE_ACCESS, P::TESORERIA_ACCESS);
+        Livewire::actingAs($reader)->test(TransactionsTab::class)->assertDontSee('Collega a');
+    }
+
     private function month(string $month): CarbonImmutable
     {
         return CarbonImmutable::parse("{$month}-01");
