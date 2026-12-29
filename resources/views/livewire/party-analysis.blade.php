@@ -63,19 +63,7 @@
     @endif
 
     @if ($movements->isNotEmpty())
-        <div class="card border-primary shadow-sm mb-4 party-detail" wire:key="detail-{{ md5($selected.$detailName) }}" x-data x-init="$nextTick(() => { $el.scrollIntoView({ block: 'start' }); $refs.title.focus({ preventScroll: true }); })">
-            <div class="card-body">
-                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
-                    <div>
-                        <h2 class="h5 mb-1" tabindex="-1" x-ref="title">{{ $detailName }}</h2>
-                        <p class="small text-body-secondary mb-2">Dal {{ $from_on->format('d/m/Y') }} al {{ $to_on->format('d/m/Y') }}, dal più recente.</p>
-                    </div>
-                    <div class="d-flex gap-2">
-                        <x-billing.print-button section="party-detail" />
-                        <button type="button" class="btn btn-sm btn-outline-secondary" wire:click="close">Chiudi</button>
-                    </div>
-                </div>
-                <div class="overflow-auto">
+        <x-billing.detail :title="$detailName" :id="md5($selected.$detailName)" :note="'Dal '.$from_on->format('d/m/Y').' al '.$to_on->format('d/m/Y').', dal più recente.'">
                     <table class="table table-sm mb-0">
                         <thead><tr><th scope="col">Data</th><th scope="col">Descrizione</th>@if ($selected === 'fornitori')<th scope="col">Ricevuta</th>@endif<th scope="col" class="text-end">Importo</th></tr></thead>
                         <tbody>
@@ -103,9 +91,7 @@
                             <td class="text-end text-nowrap">{{ Cents::format($report ? $movements->reject(fn ($movement) => $movement->isPending)->sum('cents') : -$movements->sum(fn ($movement) => $movement->cents())) }}</td>
                         </tr></tfoot>
                     </table>
-                </div>
-            </div>
-        </div>
+        </x-billing.detail>
     @endif
 
     @if (! $isEmpty && $report)

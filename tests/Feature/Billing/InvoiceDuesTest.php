@@ -95,4 +95,17 @@ class InvoiceDuesTest extends BillingTestCase
         $this->assertSame('2027-02-10', $due->fresh()->expected_on->toDateString());
         $this->assertSame(70000, $due->fresh()->residualCents());
     }
+
+    public function test_a_month_opens_its_dues(): void
+    {
+        $this->invoice(['number' => 'SCADUTA', 'totalCents' => 1000, 'dues' => [$this->line(1000, '2026-12-01')]]);
+        $this->invoice(['number' => 'DOMANI', 'totalCents' => 2000, 'dues' => [$this->line(2000, '2026-12-29')]]);
+        $this->invoice(['number' => 'GENNAIO', 'dues' => [$this->line(100000, '2027-01-31')]]);
+
+        Livewire::actingAs($this->userWith(P::FATTURE_ACCESS))->test(InvoiceDuesSummary::class)
+            ->assertSee('Il mese più alto è dicembre')->assertDontSee('SCADUTA')
+            ->call('showMonth', 12)->assertSee('Rate da incassare a dicembre 2026')->assertSee('SCADUTA')->assertSee('Scaduta da 27 giorni')
+            ->assertSee('DOMANI')->assertSee('Scade domani')->assertDontSee('GENNAIO')->assertSee("30,00\u{00A0}€")
+            ->set('year', 2027)->assertSet('month', null)->assertDontSee('SCADUTA');
+    }
 }

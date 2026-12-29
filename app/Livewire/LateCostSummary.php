@@ -45,12 +45,17 @@ class LateCostSummary extends Component
         $years = range($current, min($first, $current));
         $year = in_array((int) $this->year, $years, true) ? (int) $this->year : $current;
         $cost = $costs->forYear($year);
+        $totals = $cost->totals();
 
         return view('livewire.late-cost-summary', [
             'years' => $years,
             'selectedYear' => $year,
             'cost' => $cost,
-            'totals' => $cost->totals(),
+            'totals' => $totals,
+            'inflationByState' => $totals['inflation'] === null ? null : [
+                'unpaid' => array_sum(array_column(array_filter($cost->rows, fn (array $row) => ! $row['isPaid']), 'inflationCents')),
+                'paid' => array_sum(array_column(array_filter($cost->rows, fn (array $row) => $row['isPaid']), 'inflationCents')),
+            ],
             'rows' => $this->showAll ? $cost->rows : array_slice($cost->rows, 0, self::ROWS),
             'ratesOutdated' => $costs->rates()->isOutdated(BillingClock::today()),
             'canEditRates' => auth()->user()->canEditTreasury(),

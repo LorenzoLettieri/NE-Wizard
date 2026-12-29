@@ -36,16 +36,19 @@ final readonly class DueCalendar
      * Mesi di un anno con il progressivo. Le scadute degli anni precedenti restano fuori dal totale
      * e si indicano a parte, così l'anno non appare più ricco di quello che è.
      *
-     * @return array{months: array<int, array{cents: int, running: int}>, total: int, before: int}
+     * @return array{months: array<int, array{cents: int, running: int, count: int, overdue: int}>, total: int, before: int, count: int, top: ?int}
      */
     public function year(int $year): array
     {
-        $months = array_fill(1, 12, 0);
+        $months = $counts = $overdue = array_fill(1, 12, 0);
         $before = 0;
 
         foreach ($this->dues as $due) {
             if ($due->dueOn?->year === $year) {
-                $months[$due->dueOn->month] += $due->residualCents();
+                $month = $due->dueOn->month;
+                $months[$month] += $due->residualCents();
+                $counts[$month] += $due->residualCents() > 0 ? 1 : 0;
+                $overdue[$month] += $due->isOverdue($this->today) ? 1 : 0;
             } elseif ($due->dueOn !== null && $due->dueOn->year < $year) {
                 $before += $due->residualCents();
             }
@@ -56,10 +59,17 @@ final readonly class DueCalendar
 
         foreach ($months as $month => $cents) {
             $running += $cents;
-            $rows[$month] = ['cents' => $cents, 'running' => $running];
+            $rows[$month] = ['cents' => $cents, 'running' => $running, 'count' => $counts[$month], 'overdue' => $overdue[$month]];
         }
 
-        return ['months' => $rows, 'total' => $running, 'before' => $before];
+        return [
+            'months' => $rows,
+            'total' => $running,
+            'before' => $before,
+            'count' => array_sum($counts),
+            // Mese con l'importo più alto, null se nell'anno non scade nulla
+            'top' => $running === 0 ? null : (int) array_search(max($months), $months, true),
+        ];
     }
 
     /** @return list<int>  anni con almeno un residuo, più quello corrente */

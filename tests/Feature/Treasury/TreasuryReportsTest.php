@@ -107,6 +107,46 @@ class TreasuryReportsTest extends BillingTestCase
         Livewire::actingAs($this->admin())->test(OwnersWithdrawalSimulator::class)->assertSee('scrivi tu entrate e uscite')->assertSee('Il saldo del conto non è noto');
     }
 
+    public function test_fixed_costs_are_marked_from_the_report(): void
+    {
+        $rent = ExpenseCategory::create(['name' => 'Affitto prova']);
+        $this->account()->update(['manual_balance' => '1000.00', 'manual_balance_on' => '2026-12-31']);
+        $this->transaction(-30400, '2026-12-26', attributes: ['expense_category_id' => $rent->id]);
+
+        Livewire::actingAs($this->userWith(P::FATTURE_ACCESS, P::TESORERIA_ACCESS))->test(TreasuryStats::class)
+            ->assertSee('Nessun costo fisso')->call('toggleFixed', 'Affitto prova')->assertForbidden();
+        // 1.000 € con 304 € al mese: 100 giorni dal 31 dicembre
+        Livewire::actingAs($this->admin())->test(TreasuryStats::class)->call('toggleFixed', 'Affitto prova')
+            ->assertDontSee('Nessun costo fisso')->assertSee('100 giorni')->assertSee('Fino al 10/04/2027');
+        $this->assertTrue($rent->refresh()->is_fixed_cost);
+    }
+
+    public function test_the_simulator_compares_taxes_and_months(): void
+    {
+        $statement = $this->statement(attributes: ['period_from' => '2026-10-01', 'closing_balance' => '50000.00', 'closing_on' => '2026-12-26']);
+        foreach (['2026-10-01' => 500000, '2026-11-15' => 100000, '2026-12-26' => 300000] as $day => $cents) {
+            $this->transaction($cents, $day, statement: $statement);
+        }
+
+        $page = Livewire::actingAs($this->admin())->test(OwnersWithdrawalSimulator::class)
+            ->set(['owners_count' => 1, 'owners_net_yearly' => '12000', 'owners_vat_rate' => '22', 'owners_tax_rate' => '50', 'owners_withholding_rate' => '50', 'owners_missing_reserve' => '0', 'owners_minimum_cash' => '20000'])
+            ->assertHasNoErrors()->assertSee('Senza tasse di prelievo');
+        [$untaxed, $taxed] = array_values($page->viewData('result')['scenarios']);
+
+        // Media 3.000 € al mese: 1.000 bastano senza tasse, con le tasse ne servono 4.000 più IVA sulla differenza
+        $this->assertSame([-244000, 100, 200000], [$untaxed['missing'], $untaxed['covered'], $untaxed['maximumCosts']]);
+        $this->assertSame([122000, 75, -100000], [$taxed['missing'], $taxed['covered'], $taxed['maximumCosts']]);
+        $this->assertSame(['2026-10' => -100000, '2026-11' => 300000, '2026-12' => 100000], $taxed['months']);
+
+        $rows = $page->viewData('cash')['rows'];
+        $this->assertSame([['Fine ottobre 2026', 4600000], ['Fine novembre 2026', 4700000], ['Adesso', 5000000]], array_map(fn (array $row) => [$row['label'], $row['cents']], array_slice($rows, 0, 3)));
+        $this->assertSame([3000000, 750000], [$rows[2]['untaxed'], $rows[2]['net']]);
+
+        // Entrate più alte portano anche più IVA da versare
+        $page->set('monthly_income', '4220');
+        $this->assertSame(22000, $page->viewData('result')['costs']);
+    }
+
     public function test_the_simulator_recalculates_and_remembers_the_parameters(): void
     {
         $this->account()->update(['manual_balance' => '50000.00', 'manual_balance_on' => '2026-12-20']);

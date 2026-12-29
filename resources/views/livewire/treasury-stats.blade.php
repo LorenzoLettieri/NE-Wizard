@@ -9,10 +9,12 @@
         $days === 1 => '1 giorno',
         default => "{$days} giorni",
     };
+    $until = fn (?int $days) => $balance['on'] && $days > 0 && $days <= 365 ? 'Fino al '.$balance['on']->addDays($days)->format('d/m/Y') : null;
     $months = array_keys($averages->months);
     $difference = $averages->averageIncome - $averages->averageCosts;
 @endphp
 <div class="my-3">
+    <div class="text-end mb-2"><x-billing.print-button /></div>
     @if ($averages->isEmpty())
         <div class="alert alert-info">Servono i movimenti della banca: importa un estratto conto dalla pagina <a class="alert-link" href="{{ route('tesoreria.movimenti') }}">Movimenti</a>.</div>
     @else
@@ -33,10 +35,10 @@
             <div class="row g-3">
                 @foreach ([
                     ['Sul conto'.($balance['on'] ? ' al '.$balance['on']->format('d/m/Y') : ''), $balance['cents'] === null ? 'Non noto' : Cents::format($balance['cents'])],
-                    ['Pagando tutto', $days($autonomy)],
-                    ['Pagando solo i costi fissi', $averages->averageFixedCosts === 0 ? 'Nessun costo fisso' : $days($fixedAutonomy)],
-                ] as [$label, $value])
-                    <div class="col-12 col-md-4"><div class="border rounded-3 p-3 h-100"><div class="small text-body-secondary">{{ $label }}</div><div class="fs-4 fw-bold">{{ $value }}</div></div></div>
+                    ['Pagando tutto', $days($autonomy), $until($autonomy)],
+                    ['Pagando solo i costi fissi', $averages->averageFixedCosts === 0 ? 'Nessun costo fisso' : $days($fixedAutonomy), $until($fixedAutonomy)],
+                ] as $tile)
+                    <div class="col-12 col-md-4"><div class="border rounded-3 p-3 h-100"><div class="small text-body-secondary">{{ $tile[0] }}</div><div class="fs-4 fw-bold">{{ $tile[1] }}</div>@if (! empty($tile[2]))<div class="small text-body-secondary">{{ $tile[2] }}</div>@endif</div></div>
                 @endforeach
             </div>
             @if ($pendingCents > 0)
@@ -87,7 +89,7 @@
             <h2 class="h5">Costi per categoria</h2>
             <p class="small text-body-secondary">
                 I costi fissi si pagano anche se il lavoro cala.
-                @if ($canEdit) Categorie, regole e costi fissi si cambiano nelle <a href="{{ route('fatture.impostazioni') }}">impostazioni</a>. @endif
+                @if ($canEdit) Metti la spunta per segnarli: i conti sopra si aggiornano subito. Categorie e regole si cambiano nelle <a href="{{ route('fatture.impostazioni') }}">impostazioni</a>. @endif
             </p>
             <div class="overflow-auto">
                 <table class="table table-sm mb-0">
@@ -95,7 +97,12 @@
                     <tbody>
                         @forelse ($averages->categories as $category)
                             <tr>
-                                <td>{{ $category['name'] }} @if ($category['isFixed'])<span class="badge rounded-pill text-bg-secondary">Fisso</span>@endif</td>
+                                <td wire:key="fixed-{{ md5($category['name']) }}">
+                                    @if ($canEdit && $category['name'] !== \App\Domain\Treasury\CostBreakdown::NO_CATEGORY)
+                                        <input type="checkbox" class="form-check-input me-1 d-print-none" aria-label="{{ $category['name'] }} è un costo fisso" wire:click="toggleFixed(@js($category['name']))" @checked($category['isFixed'])>
+                                    @endif
+                                    {{ $category['name'] }} @if ($category['isFixed'])<span class="badge rounded-pill text-bg-secondary">Fisso</span>@endif
+                                </td>
                                 <td class="text-end text-nowrap fw-semibold">{{ Cents::format($category['average']) }}</td>
                                 @foreach ($category['months'] as $cents)
                                     <td class="text-end text-nowrap">{{ $cents === 0 ? '-' : Cents::format($cents) }}</td>

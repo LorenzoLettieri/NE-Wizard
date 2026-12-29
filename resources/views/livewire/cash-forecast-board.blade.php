@@ -72,11 +72,12 @@
 
     @foreach ($forecast->months as $month)
         @php $key = $month->month->format('Y-m'); @endphp
-        <div class="card border-0 shadow-sm mb-4" wire:key="month-{{ $key }}">
+        <div class="card border-0 shadow-sm mb-4 forecast-month" wire:key="month-{{ $key }}">
             <div class="card-body">
                 <div class="d-flex flex-wrap justify-content-between gap-2">
                     <h2 class="h5">{{ $monthName($month->month) }}</h2>
-                    <span class="text-body-secondary">Entrate {{ Cents::format($month->incomeCents) }} · Uscite {{ Cents::format($month->expenseCents) }}</span>
+                    <span class="text-body-secondary">Entrate {{ Cents::format($month->incomeCents) }} · Uscite {{ Cents::format($month->expenseCents) }}
+                        <x-billing.print-button class="ms-2" section="forecast-month" /></span>
                 </div>
                 <div class="overflow-auto">
                     <table class="table table-sm align-middle mb-0">

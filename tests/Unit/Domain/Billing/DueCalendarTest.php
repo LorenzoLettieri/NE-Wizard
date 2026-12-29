@@ -38,6 +38,9 @@ class DueCalendarTest extends TestCase
         $this->assertSame(4500, $year['months'][12]['cents']);
         $this->assertSame(4500, $year['total']);
         $this->assertSame(1000, $year['before']);
+        $this->assertSame(12, $year['top']);
+        $this->assertSame($year['count'], $year['months'][12]['count']);
+        $this->assertNull((new DueCalendar([], CarbonImmutable::parse('2026-12-28')))->year(2026)['top']);
         $this->assertSame([2025, 2026, 2027], $this->calendar()->years());
     }
 }

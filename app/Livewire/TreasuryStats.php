@@ -5,6 +5,7 @@ namespace App\Livewire;
 use App\Domain\Treasury\CashAverages;
 use App\Livewire\Concerns\AuthorizesComponentAccess;
 use App\Models\BankTransfer;
+use App\Models\ExpenseCategory;
 use App\Models\User;
 use App\Services\Treasury\AccountBalances;
 use App\Services\Treasury\CashAnalysis;
@@ -21,6 +22,15 @@ class TreasuryStats extends Component
     protected function canAccessComponent(User $user): bool
     {
         return $user->canViewTreasury();
+    }
+
+    /** Segna o toglie un costo fisso: i conti della pagina si aggiornano subito */
+    public function toggleFixed(string $name): void
+    {
+        abort_unless(auth()->user()->canEditTreasury(), 403);
+
+        $category = ExpenseCategory::query()->where('name', $name)->firstOrFail();
+        $category->update(['is_fixed_cost' => ! $category->is_fixed_cost]);
     }
 
     public function render(CashAnalysis $analysis, AccountBalances $balances)

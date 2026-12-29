@@ -22,6 +22,18 @@ final readonly class OwnersWithdrawal
         public int $missingReserve,
     ) {}
 
+    /** Lo stesso prelievo senza imposte: serve solo da confronto, sugli utili prelevati le tasse si pagano */
+    public function withoutTaxes(): self
+    {
+        return new self($this->owners, $this->netYearlyPerOwner, $this->vatRate, 0, 0, 0);
+    }
+
+    /** Uscite in più che nascono da entrate più alte: l'IVA incassata va versata */
+    public function vatIn(int $incomeCents): int
+    {
+        return (int) round($incomeCents * $this->vatRate / (10000 + $this->vatRate));
+    }
+
     /** @return array{net: int, withholding: int, reserve: int, taxes: int, required: int}  importi di un anno per tutti i soci */
     public function required(): array
     {

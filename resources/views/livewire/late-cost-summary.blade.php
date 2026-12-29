@@ -43,6 +43,9 @@
                     <div class="border rounded-3 p-3 h-100">
                         <div class="text-body-secondary small">Valore perso per l'inflazione</div>
                         <div class="fs-4 fw-bold">{{ $totals['inflation'] === null ? 'Non calcolato' : Cents::format($totals['inflation']) }}</div>
+                        @if ($inflationByState)
+                            <div class="small text-body-secondary">Fatture non pagate {{ Cents::format($inflationByState['unpaid']) }}, pagate in ritardo {{ Cents::format($inflationByState['paid']) }}</div>
+                        @endif
                     </div>
                 </div>
                 <div class="col-md-6">

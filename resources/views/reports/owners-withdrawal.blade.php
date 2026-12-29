@@ -7,4 +7,5 @@
             </div>
         </div>
     </div>
+    @include('billing.print')
 </x-layout>

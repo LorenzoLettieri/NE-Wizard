@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Domain\Billing\Cents;
+use App\Domain\Treasury\CashAverages;
 use App\Domain\Treasury\ForecastMonth;
 use App\Domain\Treasury\OwnersWithdrawal;
 use App\Livewire\Concerns\AuthorizesComponentAccess;
@@ -13,6 +14,7 @@ use App\Models\User;
 use App\Services\Treasury\AccountBalances;
 use App\Services\Treasury\CashAnalysis;
 use App\Services\Treasury\CashForecaster;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Validator;
 use Livewire\Component;
 
@@ -81,8 +83,8 @@ class OwnersWithdrawalSimulator extends Component
 
         return view('livewire.owners-withdrawal-simulator', [
             'averages' => $averages,
-            'result' => $isValid && ($this->hasFlows() || ! $averages->isEmpty()) ? $this->result($averages->averageIncome, $averages->averageCosts) : null,
-            'cash' => $isValid ? $this->cash($balances, $forecaster) : null,
+            'result' => $isValid && ($this->hasFlows() || ! $averages->isEmpty()) ? $this->result($averages) : null,
+            'cash' => $isValid ? $this->cash($balances, $forecaster, $averages) : null,
             'isValid' => $isValid,
             'canSave' => auth()->user()->canEditTreasury(),
         ]);
@@ -138,27 +140,46 @@ class OwnersWithdrawalSimulator extends Component
         );
     }
 
-    /** @return array<string, mixed> */
-    private function result(int $averageIncome, int $averageCosts): array
+    /**
+     * Due conti affiancati: senza tasse di prelievo, solo per confronto, e con le tasse attuali.
+     *
+     * @return array<string, mixed>
+     */
+    private function result(CashAverages $averages): array
     {
-        $income = filled($this->monthly_income) ? Cents::from($this->monthly_income) : $averageIncome;
-        $costs = filled($this->monthly_costs) ? Cents::from($this->monthly_costs) : $averageCosts;
         $withdrawal = $this->withdrawal();
-        $needed = $withdrawal->requiredMonthlyIncome($income, $costs);
+        $income = filled($this->monthly_income) ? Cents::from($this->monthly_income) : $averages->averageIncome;
+        $costs = filled($this->monthly_costs)
+            ? Cents::from($this->monthly_costs)
+            : max($averages->averageCosts + $withdrawal->vatIn($income - $averages->averageIncome), 0);
+
+        $scenario = function (OwnersWithdrawal $withdrawal) use ($income, $costs, $averages): array {
+            $yearly = $withdrawal->required();
+            $monthly = (int) round($yearly['required'] / 12);
+            $needed = $withdrawal->requiredMonthlyIncome($income, $costs);
+
+            return [
+                'needed' => $needed,
+                'missing' => $needed - $income,
+                'covered' => $monthly === 0 ? 100 : (int) round(min(max(($income - $costs) / $monthly * 100, 0), 100)),
+                'maximumCosts' => $income - $monthly,
+                'possible' => $withdrawal->netPerOwnerFrom(($income - $costs) * 12),
+                'yearly' => $yearly,
+                // Quanto è mancato, mese per mese, all'avanzo che serve. Zero o meno: raggiunto
+                'months' => array_map(fn (array $month) => $monthly - ($month['income'] - $month['costs']), $averages->months),
+            ];
+        };
 
         return [
             'income' => $income,
             'costs' => $costs,
             'surplus' => $income - $costs,
-            'needed' => $needed,
-            'missing' => $needed - $income,
-            'yearly' => $withdrawal->required(),
-            'possible' => $withdrawal->netPerOwnerFrom(($income - $costs) * 12),
+            'scenarios' => ['Senza tasse di prelievo' => $scenario($withdrawal->withoutTaxes()), 'Con le tasse attuali' => $scenario($withdrawal)],
         ];
     }
 
-    /** @return array{balance: ?int, pending: int, rows: list<array{label: string, cents: int, available: int, net: int}>} */
-    private function cash(AccountBalances $balances, CashForecaster $forecaster): array
+    /** @return array{balance: ?int, pending: int, rows: list<array{label: string, kind: string, cents: int, available: int, net: int, untaxed: int}>} */
+    private function cash(AccountBalances $balances, CashForecaster $forecaster, CashAverages $averages): array
     {
         $balance = $balances->total();
         $pending = BankTransfer::query()->pending()->where('count_in_forecast', true)->get()->sum(fn (BankTransfer $transfer) => $transfer->cents());
@@ -169,17 +190,22 @@ class OwnersWithdrawalSimulator extends Component
 
         $withdrawal = $this->withdrawal();
         $minimum = Cents::from($this->owners_minimum_cash);
-        $row = fn (string $label, int $cents) => [
+        $row = fn (string $label, string $kind, int $cents) => [
             'label' => $label,
+            'kind' => $kind,
             'cents' => $cents,
             'available' => $cents - $minimum,
             'net' => $withdrawal->netPerOwnerFrom($cents - $minimum),
+            'untaxed' => $withdrawal->withoutTaxes()->netPerOwnerFrom($cents - $minimum),
         ];
+        $monthName = fn (CarbonImmutable $month) => 'Fine '.$month->locale('it')->translatedFormat('F Y');
+        $past = $balances->atMonthEnds(array_map(fn (string $month) => CarbonImmutable::parse($month.'-01'), array_keys($averages->months)));
 
         return ['balance' => $balance['cents'], 'pending' => $pending, 'rows' => [
-            $row($pending > 0 ? 'Adesso, tolti i bonifici in attesa' : 'Adesso', $balance['cents'] - $pending),
+            ...array_map(fn (array $month) => $row($monthName($month['month']), 'past', $month['cents']), $past),
+            $row($pending > 0 ? 'Adesso, tolti i bonifici in attesa' : 'Adesso', 'now', $balance['cents'] - $pending),
             ...array_map(
-                fn (ForecastMonth $month) => $row('Fine '.$month->month->locale('it')->translatedFormat('F Y').', previsto', $month->closingCents),
+                fn (ForecastMonth $month) => $row($monthName($month->month).', previsto', 'forecast', $month->closingCents),
                 $forecaster->forecast()->months,
             ),
         ]];

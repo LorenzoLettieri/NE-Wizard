@@ -32,4 +32,5 @@
             </div>
         </div>
     @endif
+    @include('billing.print')
 </x-layout>

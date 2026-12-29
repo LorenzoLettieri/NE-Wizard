@@ -13,4 +13,5 @@
         </div>
     </div>
     @include('billing.chart-script')
+    @include('billing.print')
 </x-layout>
