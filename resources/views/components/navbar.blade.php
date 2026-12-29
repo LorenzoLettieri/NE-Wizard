@@ -66,6 +66,7 @@
                         <li><a class="dropdown-item" href="{{route('reports.fatturato')}}">Report Fatturato</a></li>
                         @endif
                         @if ($canTreasury)
+                        <li><a class="dropdown-item" href="{{route('reports.clienti-fornitori')}}">Clienti, fornitori e spese</a></li>
                         <li><a class="dropdown-item" href="{{route('reports.tesoreria')}}">Costi e autonomia</a></li>
                         @endif
                         @if ($navUser->canViewOwnersWithdrawal())

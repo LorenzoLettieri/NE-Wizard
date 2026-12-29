@@ -43,6 +43,15 @@ final class InvoiceCitation
         return false;
     }
 
+    /** Il progressivo di una fattura: 135 per "135/A", "2026/135" e "FPR 135/26" */
+    public static function progressive(string $number, int $year): ?int
+    {
+        $parts = preg_split('/[^A-Z0-9]+/', self::separate(mb_strtoupper($number)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $core = self::coreNumber($parts, $year);
+
+        return $core === null || strlen($core) > 9 ? null : (int) $core;
+    }
+
     /**
      * Il numero vero e proprio, senza l'anno: la parte numerica più lunga che non è l'anno della fattura.
      *

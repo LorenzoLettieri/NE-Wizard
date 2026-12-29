@@ -1,15 +1,15 @@
 <?php
 
-use App\Http\Controllers\BillingController;
-use App\Http\Controllers\InvoiceController;
-use App\Http\Controllers\TreasuryController;
-use App\Http\Controllers\OperatorController;
-use App\Http\Controllers\ProfileController;
-use App\Http\Controllers\DecommissioningController;
 use App\Http\Controllers\Admin\OperatorWorkspaceController;
+use App\Http\Controllers\BillingController;
 use App\Http\Controllers\ChunkedMediaUploadController;
+use App\Http\Controllers\DecommissioningController;
+use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\LookupController;
 use App\Http\Controllers\MediaDownloadController;
+use App\Http\Controllers\OperatorController;
+use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\TreasuryController;
 use App\Http\Controllers\UsersController;
 use App\Http\Controllers\WorkController;
 use Illuminate\Support\Facades\Route;
@@ -32,12 +32,11 @@ Route::middleware(['auth'])->group(function () {
         ->name('lookups.show');
 });
 
-
 // Super admin: gestione utenti e ruoli. Restano legati al ruolo, non a un permesso assegnabile,
 // così nessun ruolo personalizzato può darsi altri permessi.
 Route::middleware(['auth', 'role:admin'])->group(function () {
-    Route::get("/users/accounts/table", [UsersController::class, "accountsTable"])->name("accounts-table");
-    Route::get("/users/create", [UsersController::class, "create"])->name("addUser");
+    Route::get('/users/accounts/table', [UsersController::class, 'accountsTable'])->name('accounts-table');
+    Route::get('/users/create', [UsersController::class, 'create'])->name('addUser');
     Route::post('/users/store', [UsersController::class, 'store'])->name('registerUser');
     Route::get('/users/edit/{id}', [UsersController::class, 'edit'])->name('editUser');
     Route::put('/users/update/{id}', [UsersController::class, 'update'])->name('updateUser');
@@ -58,7 +57,7 @@ Route::middleware(['auth', 'permission:operators.workspace'])->group(function ()
 });
 
 Route::middleware(['auth', 'permission:reports.operators'])->group(function () {
-    Route::get("/users/table", [UsersController::class, "index"])->name("users-table");
+    Route::get('/users/table', [UsersController::class, 'index'])->name('users-table');
     Route::view('/reports/operators', 'reports.operators')->name('reports.operators');
 });
 
@@ -130,6 +129,7 @@ Route::middleware(['auth', 'permission:fatture.access', 'permission:tesoreria.ac
     Route::get('/tesoreria/import', [TreasuryController::class, 'import'])->name('tesoreria.import')->middleware('permission:tesoreria.edit');
     Route::view('/tesoreria/previsione', 'treasury.forecast')->name('tesoreria.previsione');
     Route::view('/reports/tesoreria', 'reports.treasury')->name('reports.tesoreria');
+    Route::view('/reports/clienti-fornitori', 'reports.parties')->name('reports.clienti-fornitori');
     Route::view('/reports/prelievo-soci', 'reports.owners-withdrawal')->name('reports.prelievo-soci')->middleware('permission:tesoreria.soci');
     Route::get('/tesoreria/bonifici', [TreasuryController::class, 'transfers'])->name('tesoreria.bonifici');
     Route::get('/tesoreria/bonifici/create', [TreasuryController::class, 'createTransfer'])->name('tesoreria.bonifici.create')->middleware('permission:tesoreria.edit');

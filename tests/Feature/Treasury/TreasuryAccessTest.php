@@ -15,6 +15,7 @@ use App\Livewire\ExpenseCategoriesManager;
 use App\Livewire\LateInterestRatesManager;
 use App\Livewire\MatchProposals;
 use App\Livewire\OwnersWithdrawalSimulator;
+use App\Livewire\PartyAnalysis;
 use App\Livewire\TreasuryStats;
 use App\Models\Media;
 use App\Services\Treasury\TransactionMatching;
@@ -38,7 +39,7 @@ class TreasuryAccessTest extends BillingTestCase
     public function test_pages_follow_the_permissions(): void
     {
         $transfer = $this->transfer(5000);
-        $read = [route('tesoreria.movimenti'), route('tesoreria.bonifici'), route('tesoreria.previsione'), route('reports.tesoreria')];
+        $read = [route('tesoreria.movimenti'), route('tesoreria.bonifici'), route('tesoreria.previsione'), route('reports.tesoreria'), route('reports.clienti-fornitori')];
         $edit = [route('tesoreria.import'), route('tesoreria.bonifici.create'), route('tesoreria.bonifici.edit', $transfer), route('fatture.impostazioni')];
 
         foreach ([...$read, ...$edit] as $url) {
@@ -63,7 +64,7 @@ class TreasuryAccessTest extends BillingTestCase
 
     public function test_components_check_the_permission_by_themselves(): void
     {
-        foreach ([BankTransactionsTable::class, BankTransfersTable::class, BankAccountsOverview::class, CashForecastBoard::class, TreasuryStats::class] as $component) {
+        foreach ([BankTransactionsTable::class, BankTransfersTable::class, BankAccountsOverview::class, CashForecastBoard::class, TreasuryStats::class, PartyAnalysis::class] as $component) {
             Livewire::actingAs($this->userWith(...self::INVOICES_ONLY))->test($component)->assertForbidden();
             Livewire::actingAs($this->userWith(...self::READER))->test($component)->assertOk();
         }

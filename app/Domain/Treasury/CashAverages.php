@@ -15,8 +15,6 @@ final readonly class CashAverages
 
     private const DAYS_IN_MONTH = 30.4;
 
-    private const NO_CATEGORY = 'Senza categoria';
-
     /** @var array<string, array{income: int, costs: int}>  per mese Y-m */
     public array $months;
 
@@ -56,7 +54,7 @@ final readonly class CashAverages
             }
 
             $months[$month]['costs'] -= $movement->cents;
-            $name = $movement->category ?? self::NO_CATEGORY;
+            $name = $movement->category ?? CostBreakdown::NO_CATEGORY;
             $categories[$name] ??= ['name' => $name, 'isFixed' => $movement->isFixedCost, 'months' => array_fill_keys($names, 0), 'total' => 0];
             $categories[$name]['months'][$month] -= $movement->cents;
             $categories[$name]['total'] -= $movement->cents;
