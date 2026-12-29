@@ -1,5 +1,7 @@
 # Fatturazione, fase 1: piano di implementazione
 
+> **Superato il 29/12/2026.** Il modulo ha ora le schermate del pacchetto del cliente: pagine, rotte e abbinamenti descritti qui non esistono più. Vale la [spec](../specs/2026-12-28-fatturazione-design.md).
+
 > **For agentic workers:** eseguire un task alla volta, nell'ordine. I passi usano le caselle (`- [ ]`) per segnare l'avanzamento.
 
 **Obiettivo:** registrare e importare le fatture emesse e ricevute, sapere cosa resta da incassare o da pagare e leggere il fatturato.

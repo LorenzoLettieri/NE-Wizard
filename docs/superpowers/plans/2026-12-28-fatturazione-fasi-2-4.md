@@ -1,5 +1,7 @@
 # Fatturazione, fasi 2–4: piano
 
+> **Superato il 29/12/2026.** Il modulo ha ora le schermate del pacchetto del cliente: pagine, rotte e abbinamenti descritti qui non esistono più. Vale la [spec](../specs/2026-12-28-fatturazione-design.md).
+
 Spec: [2026-12-28-fatturazione-design.md](../specs/2026-12-28-fatturazione-design.md). Fase 1: [piano](2026-12-28-fatturazione-fase-1.md), completata.
 Si lavora su `main`, un commit per gruppo di task, con i test nello stesso commit.
 
