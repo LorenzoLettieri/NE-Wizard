@@ -20,6 +20,11 @@
                     <livewire:expense-categories-manager></livewire:expense-categories-manager>
                 </div>
             @endif
+            @if (auth()->user()->canBackupBilling())
+                <div class="col-12 col-lg-8 my-3" id="copia">
+                    <livewire:billing-backup></livewire:billing-backup>
+                </div>
+            @endif
         </div>
     </div>
 </x-layout>

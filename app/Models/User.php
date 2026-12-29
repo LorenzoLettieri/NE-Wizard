@@ -247,6 +247,13 @@ class User extends Authenticatable
         return $this->canViewTreasury() && $this->can(PermissionCatalog::TESORERIA_SOCI);
     }
 
+    /** La copia contiene tutto, anche stipendi e valori dei soci, e ricaricarla cancella quello che c'è */
+    public function canBackupBilling(): bool
+    {
+        return $this->canImportInvoices() && $this->canEditTreasury() && $this->canViewOwnersWithdrawal()
+            && $this->hasAllAbilities(PermissionCatalog::FATTURE_DELETE, PermissionCatalog::FATTURE_EXPORT);
+    }
+
     /** Dati azienda con la modifica delle fatture; conti, categorie e tassi con quella della tesoreria */
     public function canManageBillingSettings(): bool
     {
