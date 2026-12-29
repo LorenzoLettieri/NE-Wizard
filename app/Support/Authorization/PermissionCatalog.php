@@ -148,16 +148,16 @@ final class PermissionCatalog
                 self::DECO_ASSIGNABLE => 'Progettista: può essere assegnato ai decommissioning',
             ],
             'Fatturazione' => [
-                self::FATTURE_ACCESS => 'Accesso: fatture, scadenzario, rubrica e report del fatturato (contiene importi)',
-                self::FATTURE_EDIT => 'Registra e modifica fatture, contatti e incassi',
+                self::FATTURE_ACCESS => 'Accesso: fatture emesse e ricevute, scadenze, fatturato e rubrica (contiene importi)',
+                self::FATTURE_EDIT => 'Registra e modifica fatture, contatti, incassi e dati azienda',
                 self::FATTURE_IMPORT => 'Importa le fatture elettroniche (XML, ZIP, P7M)',
                 self::FATTURE_DELETE => 'Elimina fatture e contatti',
-                self::FATTURE_EXPORT => 'Export Excel',
+                self::FATTURE_EXPORT => 'Copia dei dati: la salva e la ricarica (serve ogni altro permesso di Fatturazione e Tesoreria)',
             ],
             'Tesoreria' => [
-                self::TESORERIA_ACCESS => 'Accesso: movimenti bancari (stipendi compresi), IBAN, bonifici, previsione di cassa e analisi dei costi',
-                self::TESORERIA_EDIT => 'Importa estratti conto, abbina i movimenti, gestisce bonifici, voci ricorrenti, categorie e tassi',
-                self::TESORERIA_SOCI => 'Simulazione del prelievo soci',
+                self::TESORERIA_ACCESS => 'Accesso: movimenti banca (stipendi compresi), IBAN, bonifici, entrate e uscite, voci ricorrenti e analisi',
+                self::TESORERIA_EDIT => 'Importa estratti conto, collega i movimenti, gestisce bonifici, voci ricorrenti, conti e tipi di spesa',
+                self::TESORERIA_SOCI => 'Analisi: prelievo soci',
             ],
             'Report operatori' => [
                 self::REPORTS_OPERATORS => 'Report Operatori',

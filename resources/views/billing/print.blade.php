@@ -1,85 +1,67 @@
-{{-- Stampa delle pagine della Fatturazione: tema chiaro, niente menu, filtri e pulsanti, azienda e data in testa --}}
-@php
-    $companyName = \App\Models\BillingSetting::query()->orderBy('id')->value('company_name');
-@endphp
-<div id="billing-print-header" class="d-none d-print-block mb-3">
-    @if ($companyName) <strong>{{ $companyName }}</strong><br> @endif
-    <span class="small">Stampato il {{ \App\Support\Billing\BillingClock::today()->format('d/m/Y') }}. Dati di gestione, non sostituiscono la contabilità ufficiale.</span>
-</div>
+{{--
+    Stampa della Fatturazione. window.billingPrint('id') stampa solo il foglio con quell'id (x-billing.sheet);
+    dalla finestra di stampa si può salvare anche in PDF.
+--}}
 <style>
-    @media print {
-        @page { size: A4; margin: 14mm 12mm 16mm; @bottom-right { content: 'Pagina ' counter(page) ' di ' counter(pages); font-size: 9pt; } }
-        nav.navbar, #app-toasts, .table-sticky-head-overlay, .print-hidden, main .btn, .card .btn:not(.btn-link), .nav-pills, .form-select, .form-control, .form-label { display: none !important; }
-        .card { border: 0 !important; box-shadow: none !important; break-inside: auto; }
-        .card-body { padding: .25rem 0 !important; }
-        .billing-chart, .billing-chart .apexcharts-canvas, .billing-chart svg.apexcharts-svg { width: 100% !important; height: auto !important; min-height: 0 !important; }
-        .overflow-auto { overflow: visible !important; }
-        .container, .container-fluid { max-width: none !important; width: 100% !important; padding: 0 !important; }
-        table { font-size: 9pt; }
-        tr, .alert, .print-keep { break-inside: avoid; }
-        {{-- I browser non stampano gli sfondi: il testo chiaro delle etichette sparirebbe --}}
-        .badge { padding: 0 .5rem 0 0 !important; color: inherit !important; }
-        :focus { outline: 0 !important; box-shadow: none !important; }
-        .btn-link { padding: 0 !important; color: inherit !important; font-size: inherit !important; text-decoration: none !important; }
-        thead { display: table-header-group; }
-        h1 { font-size: 16pt; }
-        a { color: inherit !important; text-decoration: none !important; }
-    }
+.fatt .sheet { display: none }
+@media print {
+    @page { size: A4; margin: 14mm 14mm 18mm; @bottom-right { content: 'Pagina ' counter(page) ' di ' counter(pages); font: 9pt "Segoe UI", sans-serif } }
+    nav.navbar, #app-toasts, .print-hidden, .fatt button, .fatt #tip { display: none !important }
+    .fatt > main { max-width: none; padding: 0 }
+    .fatt .bar, .fatt .column, .fatt .link { display: revert !important }
+    .fatt .bar { display: grid !important }
+    .fatt .column { display: flex !important }
+    .fatt .scroll, .fatt .columns { overflow: visible }
+    .fatt tr, .fatt .tiles { break-inside: avoid }
+    .fatt * { print-color-adjust: exact }
+    body.printing-sheet > *:not(.fatt), body.printing-sheet > .fatt > *:not(.sheet):not(style) { display: none !important }
+    body.printing-sheet .fatt { min-height: 0 }
+    body.printing-sheet .fatt > .sheet { display: block; font-size: 10pt }
+    .fatt .sheet h2 { font-size: 16pt; margin: 0 0 6px }
+    .fatt .sheet p { margin: 0 0 14px }
+    .fatt .sheet th, .fatt .sheet td { border: 1px solid #bebebe; padding: 5px 6px }
+    .fatt .sheet th { background: var(--blue); color: #fff; font-size: 10pt }
+    .fatt .sheet tfoot { display: table-row-group; font-weight: 600 }
+    .fatt .sheet tfoot td { background: #ebebeb }
+    .fatt .sheet td.text { overflow-wrap: anywhere }
+}
 </style>
 <script>
     (() => {
         const root = document.documentElement;
-        let restore = null;
+        let restoreTheme = null;
 
-        // Lo script sta in fondo alla pagina, l'intestazione deve uscire in cima al foglio
-        document.querySelector('nav.navbar')?.after(document.getElementById('billing-print-header'));
-
-        const prepare = () => {
-            if (restore) {
+        // Vale anche per Ctrl+P: con il tema scuro uscirebbe testo bianco su carta bianca
+        const useLightTheme = () => {
+            if (restoreTheme) {
                 return;
             }
 
             const theme = root.getAttribute('data-bs-theme');
             root.setAttribute('data-bs-theme', 'light');
-            restore = () => {
+            restoreTheme = () => {
                 root.setAttribute('data-bs-theme', theme);
-                restore = null;
+                restoreTheme = null;
             };
         };
 
-        // Vale anche per Ctrl+P: con il tema scuro uscirebbe testo bianco su carta bianca
-        window.addEventListener('beforeprint', prepare);
-        window.addEventListener('afterprint', () => restore?.());
+        window.addEventListener('beforeprint', useLightTheme);
+        window.addEventListener('afterprint', () => restoreTheme?.());
 
-        window.billingPrint = (section = null) => {
-            prepare();
-            const header = document.getElementById('billing-print-header');
-            const home = document.createComment('intestazione di stampa');
-            const hidden = [];
-
-            if (section) {
-                for (let node = section; node && node !== document.body; node = node.parentElement) {
-                    [...node.parentElement.children].filter((other) => other !== node && !other.classList.contains('print-hidden')).forEach((other) => {
-                        other.classList.add('print-hidden');
-                        hidden.push(other);
-                    });
-                }
-
-                header.before(home);
-                section.prepend(header);
-                header.classList.remove('print-hidden');
-            }
+        window.billingPrint = (id) => {
+            // Il foglio può stare dentro una finestra o in fondo alla scheda: in stampa serve in cima, da solo
+            const sheet = document.getElementById(id).cloneNode(true);
+            sheet.removeAttribute('id');
+            document.querySelector('.fatt').append(sheet);
+            document.body.classList.add('printing-sheet');
 
             window.addEventListener('afterprint', () => {
-                hidden.forEach((node) => node.classList.remove('print-hidden'));
-
-                if (home.parentNode) {
-                    home.replaceWith(header);
-                }
+                sheet.remove();
+                document.body.classList.remove('printing-sheet');
             }, { once: true });
 
-            // I grafici si ridisegnano al cambio di tema: serve un attimo prima di aprire la finestra
-            setTimeout(() => window.print(), 400);
+            useLightTheme();
+            window.print();
         };
     })();
 </script>

@@ -1,15 +1,13 @@
 <?php
 
-use App\Http\Controllers\Admin\OperatorWorkspaceController;
 use App\Http\Controllers\BillingController;
-use App\Http\Controllers\ChunkedMediaUploadController;
-use App\Http\Controllers\DecommissioningController;
-use App\Http\Controllers\InvoiceController;
-use App\Http\Controllers\LookupController;
-use App\Http\Controllers\MediaDownloadController;
 use App\Http\Controllers\OperatorController;
 use App\Http\Controllers\ProfileController;
-use App\Http\Controllers\TreasuryController;
+use App\Http\Controllers\DecommissioningController;
+use App\Http\Controllers\Admin\OperatorWorkspaceController;
+use App\Http\Controllers\ChunkedMediaUploadController;
+use App\Http\Controllers\LookupController;
+use App\Http\Controllers\MediaDownloadController;
 use App\Http\Controllers\UsersController;
 use App\Http\Controllers\WorkController;
 use Illuminate\Support\Facades\Route;
@@ -32,11 +30,12 @@ Route::middleware(['auth'])->group(function () {
         ->name('lookups.show');
 });
 
+
 // Super admin: gestione utenti e ruoli. Restano legati al ruolo, non a un permesso assegnabile,
 // così nessun ruolo personalizzato può darsi altri permessi.
 Route::middleware(['auth', 'role:admin'])->group(function () {
-    Route::get('/users/accounts/table', [UsersController::class, 'accountsTable'])->name('accounts-table');
-    Route::get('/users/create', [UsersController::class, 'create'])->name('addUser');
+    Route::get("/users/accounts/table", [UsersController::class, "accountsTable"])->name("accounts-table");
+    Route::get("/users/create", [UsersController::class, "create"])->name("addUser");
     Route::post('/users/store', [UsersController::class, 'store'])->name('registerUser');
     Route::get('/users/edit/{id}', [UsersController::class, 'edit'])->name('editUser');
     Route::put('/users/update/{id}', [UsersController::class, 'update'])->name('updateUser');
@@ -57,7 +56,7 @@ Route::middleware(['auth', 'permission:operators.workspace'])->group(function ()
 });
 
 Route::middleware(['auth', 'permission:reports.operators'])->group(function () {
-    Route::get('/users/table', [UsersController::class, 'index'])->name('users-table');
+    Route::get("/users/table", [UsersController::class, "index"])->name("users-table");
     Route::view('/reports/operators', 'reports.operators')->name('reports.operators');
 });
 
@@ -108,36 +107,12 @@ Route::middleware(['auth', 'permission:deco.access'])->group(function () {
     Route::get('/exports/decommissionings', [DecommissioningController::class, 'download'])->name('exports.decommissionings')->middleware('permission:deco.export');
 });
 
-// Fatturazione
+// Fatturazione: ogni scheda controlla i suoi permessi, perché i movimenti bancari mostrano anche gli stipendi
 Route::middleware(['auth', 'permission:fatture.access'])->group(function () {
-    Route::get('/fatture/table', [InvoiceController::class, 'index'])->name('fatture.table');
-    Route::get('/fatture/create', [InvoiceController::class, 'create'])->name('fatture.create')->middleware('permission:fatture.edit');
-    Route::get('/fatture/edit/{invoice}', [InvoiceController::class, 'edit'])->name('fatture.edit')->middleware('permission:fatture.edit');
-    Route::delete('/fatture/delete/{invoice}', [InvoiceController::class, 'delete'])->name('fatture.delete')->middleware('permission:fatture.delete');
-    Route::get('/fatture/import', [InvoiceController::class, 'import'])->name('fatture.import');
-    Route::get('/exports/fatture', [InvoiceController::class, 'download'])->name('exports.fatture')->middleware('permission:fatture.export');
-    Route::view('/reports/fatturato', 'reports.revenue')->name('reports.fatturato');
-    Route::get('/fatture/scadenze', [InvoiceController::class, 'dues'])->name('fatture.scadenze');
-    Route::get('/fatture/contatti', [BillingController::class, 'contacts'])->name('fatture.contatti');
-    Route::delete('/fatture/contatti/{contact}', [BillingController::class, 'deleteContact'])->name('fatture.contatti.delete')->middleware('permission:fatture.delete');
-    Route::view('/fatture/guida', 'billing.guide')->name('fatture.guida');
-    Route::get('/fatture/copia', [BillingController::class, 'downloadBackup'])->name('fatture.copia');
-    Route::get('/fatture/impostazioni', [BillingController::class, 'settings'])->name('fatture.impostazioni')->middleware('permission:fatture.edit|tesoreria.edit');
-});
-
-// Tesoreria: i movimenti bancari mostrano anche gli stipendi, quindi serve un permesso a parte
-Route::middleware(['auth', 'permission:fatture.access', 'permission:tesoreria.access'])->group(function () {
-    Route::get('/tesoreria/movimenti', [TreasuryController::class, 'transactions'])->name('tesoreria.movimenti');
-    Route::get('/tesoreria/import', [TreasuryController::class, 'import'])->name('tesoreria.import')->middleware('permission:tesoreria.edit');
-    Route::view('/tesoreria/previsione', 'treasury.forecast')->name('tesoreria.previsione');
-    Route::view('/reports/tesoreria', 'reports.treasury')->name('reports.tesoreria');
-    Route::view('/reports/clienti-fornitori', 'reports.parties')->name('reports.clienti-fornitori');
-    Route::view('/reports/prelievo-soci', 'reports.owners-withdrawal')->name('reports.prelievo-soci')->middleware('permission:tesoreria.soci');
-    Route::get('/tesoreria/bonifici', [TreasuryController::class, 'transfers'])->name('tesoreria.bonifici');
-    Route::view('/tesoreria/bonifici/import', 'treasury.transfer-receipts')->name('tesoreria.bonifici.import')->middleware('permission:tesoreria.edit');
-    Route::get('/tesoreria/bonifici/create', [TreasuryController::class, 'createTransfer'])->name('tesoreria.bonifici.create')->middleware('permission:tesoreria.edit');
-    Route::get('/tesoreria/bonifici/edit/{transfer}', [TreasuryController::class, 'editTransfer'])->name('tesoreria.bonifici.edit')->middleware('permission:tesoreria.edit');
-    Route::delete('/tesoreria/bonifici/{transfer}', [TreasuryController::class, 'deleteTransfer'])->name('tesoreria.bonifici.delete')->middleware('permission:tesoreria.edit');
+    Route::get('/fatturazione', [BillingController::class, 'index'])->name('fatturazione');
+    Route::get('/fatturazione/copia', [BillingController::class, 'downloadBackup'])->name('fatturazione.copia');
+    Route::get('/fatturazione/impostazioni', [BillingController::class, 'settings'])->name('fatturazione.impostazioni');
+    Route::get('/fatturazione/{tab}', [BillingController::class, 'tab'])->name('fatturazione.tab');
 });
 
 // Il report mostra i totali pagati/da pagare: serve anche la visione della contabilità

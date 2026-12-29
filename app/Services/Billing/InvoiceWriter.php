@@ -9,10 +9,8 @@ use App\Models\BillingContact;
 use App\Models\Invoice;
 use App\Models\InvoiceDue;
 use App\Models\InvoicePayment;
-use App\Models\Media;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
-use Throwable;
 
 /**
  * Unico punto che scrive le fatture e le loro rate: il form e le importazioni passano da qui,
@@ -53,16 +51,18 @@ final class InvoiceWriter
         return $this->guardDuplicates($data, function () use ($invoice, $data): Invoice {
             $invoice = Invoice::query()->lockForUpdate()->findOrFail($invoice->getKey());
 
-            if ($invoice->direction !== $data->direction || $invoice->isCreditNote() !== $data->isCreditNote()) {
-                throw new BillingException('Direzione e tipo di documento non si possono cambiare: elimina la fattura e registrala di nuovo.');
+            if ($invoice->direction !== $data->direction) {
+                throw new BillingException('Una fattura emessa non può diventare ricevuta: elimina la fattura e registrala di nuovo.');
             }
 
             if ($invoice->hasLockedAmounts()) {
                 $this->assertDocumentUnchanged($invoice, $data);
             }
 
-            if ($invoice->billing_contact_id !== $data->contactId && $invoice->creditNotes()->exists()) {
-                throw new BillingException('Questa fattura ha una nota di credito collegata: il contatto non si può cambiare.');
+            $wasCreditNote = $invoice->isCreditNote();
+
+            if (($invoice->billing_contact_id !== $data->contactId || $wasCreditNote !== $data->isCreditNote()) && $invoice->creditNotes()->exists()) {
+                throw new BillingException('Questa fattura ha una nota di credito collegata: cliente e tipo di documento non si possono cambiare.');
             }
 
             $creditBefore = [$invoice->payable_amount, $invoice->credited_invoice_id, $invoice->credited_invoice_number, $invoice->billing_contact_id];
@@ -89,6 +89,11 @@ final class InvoiceWriter
                     $this->linkCreditNote($invoice, $data->creditedInvoiceId);
                 }
             } else {
+                if ($wasCreditNote) {
+                    $invoice->creditApplications()->delete();
+                    $invoice->update(['credited_invoice_id' => null]);
+                }
+
                 // Numero o data corretti possono farla corrispondere a una nota di credito in attesa
                 $this->linkPendingCreditNotes($invoice);
             }
@@ -97,31 +102,18 @@ final class InvoiceWriter
         });
     }
 
-    /**
-     * Elimina la fattura con rate, incassi e allegati. I file si tolgono solo a eliminazione riuscita:
-     * un file rimasto è recuperabile, una fattura senza il suo PDF no.
-     */
+    /** Elimina la fattura con rate, incassi e PDF */
     public function delete(Invoice $invoice): void
     {
-        $media = DB::transaction(function () use ($invoice) {
-            $media = $invoice->media()->get();
-            $invoice->media()->delete();
-            $invoice->delete();
-
-            return $media;
-        });
-
-        $media->each(function (Media $file): void {
-            try {
-                $file->deleteStoredFilesIfPresentOrFail();
-            } catch (Throwable $exception) {
-                report($exception);
-            }
-        });
+        PdfArchive::deleteOwner($invoice);
     }
 
     public function dedupeKey(InvoiceData $data): string
     {
+        if ($data->source === Invoice::SOURCE_SCHEDULE) {
+            return InvoiceKey::scheduled($data->contactId, $data->issuedOn, $data->number);
+        }
+
         return $data->direction === Invoice::ISSUED
             ? InvoiceKey::issued($data->issuedOn, $data->isCreditNote(), $data->number)
             : InvoiceKey::received($data->contactId, $data->issuedOn, $data->isCreditNote(), $data->number);

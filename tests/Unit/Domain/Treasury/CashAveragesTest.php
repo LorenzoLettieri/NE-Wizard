@@ -31,13 +31,13 @@ class CashAveragesTest extends TestCase
     public function test_costs_are_grouped_by_category_and_averaged_over_every_month(): void
     {
         $averages = $this->averages([
-            ['2026-01-10', -30000, 'Auto', true],
-            ['2026-02-10', -10000, 'Auto', true],
+            ['2026-01-10', -30000, 'Auto'],
+            ['2026-02-10', -10000, 'Auto'],
             ['2026-02-11', -100000, null],
             ['2026-02-12', 50000],
-        ], '2026-01-01', '2026-02-28');
+        ], '2026-01-01', '2026-02-28', ['Auto']);
 
-        $this->assertSame([['Senza categoria', 100000, 50000, false], ['Auto', 40000, 20000, true]], array_map(fn ($category) => [$category['name'], $category['total'], $category['average'], $category['isFixed']], $averages->categories));
+        $this->assertSame([['Altro', 100000, 50000, false], ['Auto', 40000, 20000, true]], array_map(fn ($category) => [$category['name'], $category['total'], $category['average'], $category['isFixed']], $averages->categories));
         $this->assertSame(['2026-01' => 30000, '2026-02' => 10000], $averages->categories[1]['months']);
         $this->assertSame([25000, 70000, 20000], [$averages->averageIncome, $averages->averageCosts, $averages->averageFixedCosts]);
         $this->assertFalse($averages->isReliable());
@@ -53,11 +53,12 @@ class CashAveragesTest extends TestCase
     }
 
     /** @param  list<array{0: string, 1: int, 2?: ?string, 3?: bool}>  $movements */
-    private function averages(array $movements, string $from, string $to): CashAverages
+    private function averages(array $movements, string $from, string $to, array $fixed = []): CashAverages
     {
         return new CashAverages(
-            array_map(fn (array $row) => new CashMovement(CarbonImmutable::parse($row[0]), $row[1], $row[2] ?? null, $row[3] ?? false), $movements),
+            array_map(fn (array $row) => new CashMovement(CarbonImmutable::parse($row[0]), $row[1], $row[2] ?? null), $movements),
             [CarbonImmutable::parse($from), CarbonImmutable::parse($to)],
+            $fixed,
         );
     }
 }

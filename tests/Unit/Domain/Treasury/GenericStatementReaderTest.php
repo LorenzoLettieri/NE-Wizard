@@ -47,8 +47,8 @@ class GenericStatementReaderTest extends TestCase
             ->row(780, [40 => '05/01/2026', 200 => 'Uno', 480 => '20,00']));
 
         $this->assertTrue($statement->signsUnknown);
-        $this->assertSame(-2000, $statement->asOutgoing(true)->lines[0]->cents);
-        $this->assertSame(-2000, $statement->withFlipped([0])->lines[0]->cents);
+        $this->assertSame(-2000, $statement->withChoices([], [0])->lines[0]->cents);
+        $this->assertSame([], $statement->withChoices([0], [])->lines);
     }
 
     public function test_scans_and_invalid_content(): void

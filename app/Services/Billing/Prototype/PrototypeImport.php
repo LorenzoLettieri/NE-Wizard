@@ -4,7 +4,6 @@ namespace App\Services\Billing\Prototype;
 
 use App\Domain\Billing\Cents;
 use App\Domain\Billing\DueLine;
-use App\Domain\Billing\InvoiceKey;
 use App\Domain\Treasury\PartyName;
 use App\Models\BankAccount;
 use App\Models\BankStatement;
@@ -22,6 +21,7 @@ use App\Models\PlannedExpense;
 use App\Models\RecurringExpense;
 use App\Services\Billing\BillingException;
 use App\Services\Billing\InvoiceData;
+use App\Services\Billing\InvoicePayments;
 use App\Services\Billing\InvoiceWriter;
 use App\Services\Billing\Prototype\PrototypeBackup as Backup;
 use App\Services\Treasury\ExpenseCategorizer;
@@ -53,7 +53,7 @@ final class PrototypeImport
 
     private bool $storesFiles = false;
 
-    /** @var list<string>  file scritti, da togliere se l'importazione fallisce */
+    /** @var list<string> file scritti, da togliere se l'importazione fallisce */
     private array $storedFiles = [];
 
     /** @var array<string, BillingContact>  per id del prototipo */
@@ -62,11 +62,20 @@ final class PrototypeImport
     /** @var array<string, array{invoice: Invoice, collected: bool}>  per chiave del prototipo: "f<id>" o "m<id>" */
     private array $credits = [];
 
+    /** @var array<string, list<int>>  codice del bonifico => fatture ricevute che paga */
+    private array $paidWith = [];
+
+    private CarbonImmutable $startedAt;
+
+    /** @var array<int, CarbonImmutable>|null  per id del prototipo */
+    private ?array $createdAt = null;
+
     /** @var array<string, RecurringExpense> */
     private array $recurring = [];
 
     public function __construct(
         private readonly InvoiceWriter $invoices,
+        private readonly InvoicePayments $payments,
         private readonly TransactionMatching $matching,
         private readonly ExpenseCategorizer $categorizer,
         private readonly InternalTransfers $internalTransfers,
@@ -83,7 +92,9 @@ final class PrototypeImport
         $this->backup = $backup;
         $this->report = new PrototypeReport;
         $this->storesFiles = ! $dryRun;
-        $this->storedFiles = $this->contacts = $this->credits = $this->recurring = [];
+        $this->startedAt = CarbonImmutable::now();
+        $this->createdAt = null;
+        $this->storedFiles = $this->contacts = $this->credits = $this->paidWith = $this->recurring = [];
 
         DB::beginTransaction();
 
@@ -121,7 +132,21 @@ final class PrototypeImport
         }
 
         // Percentuali e importi della simulazione dei soci: se non sono leggibili restano i valori di partenza
+        if (blank($settings->address)) {
+            $settings->fill($this->addressFrom($this->backup->map('az')));
+        }
+
+        $regime = Backup::text($this->backup->value('az.regime'));
+        $settings->tax_regime = isset(BillingSetting::TAX_REGIMES[$regime]) ? $regime : $settings->tax_regime;
+        $settings->iban ??= $this->iban($this->backup->value('az.iban'), 'Dati azienda');
         $settings->inflation_rate ??= $this->rate('rit.inf');
+        $settings->late_interest_rate ??= $this->rate('rit.mora');
+        $balance = Backup::typedCents($this->backup->value('cs.saldo'));
+
+        if ($balance !== null) {
+            $settings->cash_balance = Cents::toDecimal($balance);
+            $settings->cash_balance_on = Backup::date($this->backup->value('cs.al')) ?? $this->backup->savedOn;
+        }
         $settings->fill(array_filter([
             'owners_count' => min(max((int) $this->backup->value('soc.n'), 0), 20),
             'owners_net_yearly' => $this->amount('soc.p'),
@@ -130,17 +155,13 @@ final class PrototypeImport
             'owners_withholding_rate' => $this->rate('soc.rit'),
             'owners_missing_reserve' => $this->amount('soc.ris'),
             'owners_minimum_cash' => $this->amount('soc.cassa'),
+            'owners_monthly_income' => $this->amount('soc.e'),
+            'owners_monthly_costs' => $this->amount('soc.u'),
         ], fn ($value) => $value !== null && $value !== 0));
         $settings->save();
 
-        if (($lateRate = $this->rate('rit.mora')) !== null) {
-            $this->report->note('Tasso di mora da inserire nelle impostazioni, con la data da cui vale', str_replace('.', ',', $lateRate).'%');
-        }
-
         foreach ($this->backup->map('fx') as $name => $isFixed) {
-            if (ExpenseCategory::query()->where('name', (string) $name)->update(['is_fixed_cost' => (bool) $isFixed]) === 0) {
-                $this->report->note('Categorie non trovate (costo fisso sì/no da impostare a mano)', (string) $name);
-            }
+            ExpenseCategory::query()->updateOrCreate(['name' => mb_substr((string) $name, 0, 255)], ['is_fixed_cost' => (bool) $isFixed]);
         }
     }
 
@@ -183,13 +204,6 @@ final class PrototypeImport
     {
         $text = fn (string $key, int $max) => Backup::text($row[$key] ?? null, $max) ?: null;
         $name = (string) $text('nome', 255);
-        $iban = Iban::normalize($text('iban', 60));
-
-        if ($iban !== null && ! Iban::isValid($iban)) {
-            $this->report->note('IBAN non validi, non importati', $name);
-            $iban = null;
-        }
-
         $sdi = strtoupper((string) $text('sdi', 20));
 
         return BillingContact::create([
@@ -197,16 +211,43 @@ final class PrototypeImport
             'role' => $role,
             'vat_number' => $text('piva', 30),
             'tax_code' => $text('cf', 30),
+            'phone' => $text('tel', 50),
+            'sdi_code' => preg_match('/^[A-Z0-9]{6,7}$/', $sdi) === 1 ? $sdi : null,
+            'pec' => $text('pec', 255),
+            'iban' => $this->iban($row['iban'] ?? null, $name),
+            'notes' => $text('note', 5000),
+            'company_id' => $this->companyId($text('impresa', 255), $name),
+        ] + $this->addressFrom($row))->refresh();
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     * @return array<string, ?string>
+     */
+    private function addressFrom(array $row): array
+    {
+        $text = fn (string $key, int $max) => Backup::text($row[$key] ?? null, $max) ?: null;
+
+        return [
             'address' => $text('ind', 255),
+            'street_number' => $text('civ', 20),
             'postal_code' => $text('cap', 10),
             'city' => $text('com', 255),
             'province' => strtoupper((string) $text('pr', 2)) ?: null,
-            'sdi_code' => preg_match('/^[A-Z0-9]{6,7}$/', $sdi) === 1 ? $sdi : null,
-            'pec' => $text('pec', 255),
-            'iban' => $iban,
-            'notes' => $text('note', 5000),
-            'company_id' => $this->companyId($text('impresa', 255), $name),
-        ])->refresh();
+        ];
+    }
+
+    private function iban(mixed $value, string $owner): ?string
+    {
+        $iban = Iban::normalize(Backup::text($value, 60));
+
+        if ($iban !== null && ! Iban::isValid($iban)) {
+            $this->report->note('IBAN non validi, non importati', $owner);
+
+            return null;
+        }
+
+        return $iban;
     }
 
     private function companyId(?string $company, string $contact): ?int
@@ -343,7 +384,7 @@ final class PrototypeImport
                 totalCents: $cents,
                 payableCents: $cents,
                 dues: [new DueLine($cents, $dueOn, expectedOn: $this->expectedOn($expected?->toDateString(), $dueOn))],
-                source: Invoice::SOURCE_PROTOTYPE,
+                source: Invoice::SOURCE_SCHEDULE,
             ));
 
             if ($invoice === null) {
@@ -351,7 +392,7 @@ final class PrototypeImport
             }
 
             $this->credits['m'.Backup::text($row['id'] ?? null)] = ['invoice' => $invoice, 'collected' => (bool) ($row['inc'] ?? false)];
-            $this->report->note('Fatture senza imponibile: escluse dal fatturato finché non lo scrivi', $number);
+            $this->report->note('Fatture senza IVA: restano solo in «Scadenze fatture»', $number);
 
             if (Backup::date($row['emes'] ?? null) === null) {
                 $this->report->note('Data di emissione mancante: scritta quella della scadenza, da correggere', $number);
@@ -364,7 +405,6 @@ final class PrototypeImport
         $label = 'Fatture ricevute';
         $rows = array_filter($this->backup->rows('ri'), fn (array $row) => ($row['file'] ?? null) !== 'esempio.xml');
         $this->report->source($label, count($rows), array_sum(array_map(fn (array $row) => Backup::cents($row['tot'] ?? null) ?? 0, $rows)));
-        $unpaid = 0;
 
         foreach ($rows as $row) {
             $number = Backup::text($row['num'] ?? null, 50);
@@ -401,103 +441,41 @@ final class PrototypeImport
             }
 
             $this->attachPdf($invoice, $row['id'] ?? null, 'invoices_media', "fattura-{$invoice->number}");
-            $transfer = $this->transferPaying($row);
-
-            // Solo il codice del bonifico scritto sulla fattura è un legame certo
-            if ($transfer !== null && ($due = $invoice->dues->first()) !== null) {
-                $this->payManually($due, min($transfer['cents'], $payable), $transfer['on']);
-            } elseif (! $isNote) {
-                $unpaid++;
+            // Il codice del bonifico scritto sulla fattura vale più della ricerca per nome e importo
+            if (($reference = Backup::text($row['trn'] ?? null, 100)) !== '') {
+                $this->paidWith[$reference][] = $invoice->id;
             }
-        }
-
-        if ($unpaid > 0) {
-            $this->report->note('Fatture ricevute da pagare', "{$unpaid} senza un bonifico collegato: abbina i movimenti o segna il pagamento");
         }
     }
 
-    /**
-     * @param  array<string, mixed>  $invoice
-     * @return array{cents: int, on: CarbonImmutable}|null
-     */
-    private function transferPaying(array $invoice): ?array
-    {
-        $reference = Backup::text($invoice['trn'] ?? null);
-
-        foreach ($reference === '' ? [] : $this->backup->rows('bon') as $transfer) {
-            $cents = Backup::cents($transfer['imp'] ?? null);
-            $on = Backup::date($transfer['data'] ?? null);
-
-            if (Backup::text($transfer['trn'] ?? null) === $reference && $cents > 0 && $on !== null) {
-                return ['cents' => $cents, 'on' => $on];
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Nel prototipo una voce spenta in un mese resta spenta anche nei successivi: qui lo stato si ricostruisce mese per mese.
-     */
     private function importRecurringExpenses(): void
     {
         $rows = $this->backup->rows('cs.voci');
         $this->report->source('Voci ricorrenti', count($rows));
-        $flags = array_filter($this->backup->map('cs.fl'), 'is_array');
-        $paid = array_filter($this->backup->map('cs.pg'), 'is_array');
-
-        $known = array_filter([...array_keys($flags), ...array_keys($paid), $this->backup->savedOn->format('Y-m')], fn ($month) => preg_match('/^20\d\d-(0[1-9]|1[0-2])$/', (string) $month) === 1);
-        $months = [];
-
-        for ($month = CarbonImmutable::parse(min($known).'-01'); $month->format('Y-m') <= max($known); $month = $month->addMonth()) {
-            $months[] = $month->format('Y-m');
-        }
 
         foreach ($rows as $row) {
-            $id = Backup::text($row['id'] ?? null);
-            $name = Backup::text($row['n'] ?? null, 255) ?: 'Voce senza nome';
             $cents = Backup::typedCents($row['p'] ?? null);
+            $day = (int) Backup::text($row['g'] ?? null);
 
-            if ($cents === null || $cents <= 0) {
-                $this->report->note('Voci ricorrenti saltate: importo mancante', $name);
-
-                continue;
-            }
-
-            $isActive = true;
-            $active = [];
-
-            foreach ($months as $month) {
-                $isActive = array_key_exists($id, $flags[$month] ?? []) ? (bool) $flags[$month][$id] : $isActive;
-                $active[$month] = $isActive;
-            }
-
-            // Una voce mai attiva resta in elenco, spenta, limitata al primo mese
-            $on = array_keys(array_filter($active)) ?: [$months[0]];
-            $expense = RecurringExpense::create([
-                'name' => $name,
-                'amount' => Cents::toDecimal($cents),
-                'day_of_month' => min(max((int) (Backup::text($row['g'] ?? null) ?: 31), 1), 31),
-                'active_from' => $on[0].'-01',
-                'active_until' => end($active) ? null : end($on).'-01',
-            ])->refresh();
-
-            foreach ($active as $month => $isActive) {
-                if (! $isActive && $month >= $on[0] && $month <= end($on)) {
-                    $expense->monthState(CarbonImmutable::parse($month.'-01'))->update(['skipped' => true]);
-                }
-
-                if (! empty($paid[$month][$id])) {
-                    $expense->monthState(CarbonImmutable::parse($month.'-01'))->update(['paid' => true]);
-                }
-            }
-
-            if (! end($active)) {
-                $this->report->note('Voci ricorrenti spente nel prototipo: importate come terminate', $name);
-            }
-
-            $this->recurring[$id] = $expense;
+            $this->recurring[Backup::text($row['id'] ?? null)] = RecurringExpense::create([
+                'name' => Backup::text($row['n'] ?? null, 255),
+                'amount' => $cents === null || $cents < 0 ? null : Cents::toDecimal($cents),
+                'day_of_month' => $day >= 1 && $day <= 31 ? $day : null,
+            ]);
             $this->report->imported('Voci ricorrenti');
+        }
+
+        // "fl" sono i flag «Attiva», "pg" quelli «Già pagata»
+        foreach (['cs.fl' => 'is_active', 'cs.pg' => 'paid'] as $key => $column) {
+            foreach ($this->backup->map($key) as $month => $flags) {
+                if (! is_array($flags) || preg_match('/^20\d\d-(0[1-9]|1[0-2])$/', (string) $month) !== 1) {
+                    continue;
+                }
+
+                foreach ($flags as $id => $isOn) {
+                    ($this->recurring[$id] ?? null)?->setMonth(CarbonImmutable::parse($month.'-01'), [$column => (bool) $isOn]);
+                }
+            }
         }
     }
 
@@ -509,12 +487,10 @@ final class PrototypeImport
         $this->report->source('Entrate in banca', $count(1), $sum(1));
         $this->report->source('Uscite dalla banca', $count(-1), $sum(-1));
 
-        $balance = Backup::typedCents($this->backup->value('cs.saldo'));
-        $balanceOn = Backup::date($this->backup->value('cs.al'));
         $ibans = collect([$this->backup->value('az.iban'), ...array_map(fn ($iban) => Backup::text($iban), $this->backup->map('miei'))])
             ->map(fn (string $iban) => Iban::normalize($iban))->filter(fn (?string $iban) => $iban !== null && Iban::isValid($iban))->unique()->values();
 
-        if ($rows === [] && $balance === null && $ibans->isEmpty()) {
+        if ($rows === [] && $ibans->isEmpty()) {
             return;
         }
 
@@ -522,8 +498,6 @@ final class PrototypeImport
         $account = BankAccount::create([
             'name' => 'Conto principale',
             'iban' => $ibans->first(),
-            'manual_balance' => $balance === null || $balanceOn === null ? null : Cents::toDecimal($balance),
-            'manual_balance_on' => $balance === null ? null : $balanceOn,
         ]);
 
         foreach ($ibans->slice(1) as $index => $iban) {
@@ -545,12 +519,13 @@ final class PrototypeImport
             }
 
             $description = Backup::text($row['t'] ?? null) ?: 'Senza descrizione';
-            $transaction = $statements[Backup::text($row['im'] ?? null)]->transactions()->create([
+            $transaction = $statements[Backup::text($row['im'] ?? null)]->transactions()->forceCreate([
                 'bank_account_id' => $account->id,
                 'booked_on' => $bookedOn,
                 'description' => $description,
                 'amount' => Cents::toDecimal($cents),
                 'expense_category_id' => $cents < 0 ? $this->categorizer->categoryIdFor($description) : null,
+                'created_at' => $this->createdAt(['id' => $row['im'] ?? null]),
             ]);
             $this->report->imported($cents > 0 ? 'Entrate in banca' : 'Uscite dalla banca', abs($cents));
 
@@ -570,7 +545,7 @@ final class PrototypeImport
 
     /**
      * @param  list<array<string, mixed>>  $movements
-     * @return array<string, BankStatement>  per id dell'importazione nel prototipo
+     * @return array<string, BankStatement> per id dell'importazione nel prototipo
      */
     private function importStatements(BankAccount $account, array $movements): array
     {
@@ -587,11 +562,16 @@ final class PrototypeImport
 
         foreach ($periods as $id => $dates) {
             $import = $imports->get($id, []);
-            $statements[(string) $id] = $account->statements()->create([
+            $statements[(string) $id] = $statement = $account->statements()->create([
                 'file_name' => Backup::text($import['file'] ?? null, 255) ?: 'Importato dal prototipo',
                 'period_from' => Backup::date($import['da'] ?? null) ?? min($dates),
                 'period_to' => Backup::date($import['a'] ?? null) ?? max($dates),
             ]);
+
+            if ($loadedOn = Backup::date($import['il'] ?? null)) {
+                // A mezzogiorno: il giorno resta quello con qualunque fuso orario
+                $statement->forceFill(['created_at' => $loadedOn->setTime(12, 0)])->save();
+            }
         }
 
         $balances = collect($this->backup->rows('bk.saldi'))
@@ -623,52 +603,21 @@ final class PrototypeImport
     {
         $label = $transaction->booked_on->format('d/m/Y').', '.Cents::format($transaction->cents());
 
-        if ($transaction->is_internal_transfer) {
-            $transaction->update(['is_internal_transfer' => false]);
+        if ($link[0] === 'v') {
+            $keys = array_filter([($this->recurring[substr($link, 1)] ?? null)?->id]);
+            $found = array_map(fn (int $id) => 'v'.$id, $keys);
+        } else {
+            $dues = collect(explode('+', $link))->map(fn (string $key) => ($this->credits[$key]['invoice'] ?? null)?->dues()->with('payments')->first())
+                ->filter(fn (?InvoiceDue $due) => $due !== null && $due->residualCents() > 0);
+            $found = $dues->map(fn (InvoiceDue $due) => 'f'.$due->id)->values()->all();
+        }
+
+        if (count($found) !== count(explode('+', $link))) {
+            $this->report->note('Collegamenti da rivedere', "{$label}: la fattura o la voce collegata non c'è o è già saldata");
         }
 
         try {
-            if ($link[0] === 'v') {
-                $expense = $this->recurring[substr($link, 1)] ?? throw new BillingException('la voce ricorrente non c\'è più.');
-                $state = $expense->monthState($transaction->booked_on);
-
-                if ($transaction->isIncoming() || $state->bank_transaction_id !== null) {
-                    throw new BillingException("«{$expense->name}» ha già un altro movimento in quel mese.");
-                }
-
-                $state->update(['bank_transaction_id' => $transaction->id, 'paid' => false, 'skipped' => false]);
-
-                return;
-            }
-
-            $available = $transaction->cents();
-            $dues = [];
-
-            foreach (explode('+', $link) as $key) {
-                $due = ($this->credits[$key]['invoice'] ?? null)?->dues()->with('payments')->first();
-                $amount = min($available, $due?->residualCents() ?? 0);
-
-                if ($due === null || $amount <= 0) {
-                    $this->report->note('Collegamenti da rivedere', "{$label}: una fattura collegata non c'è o è già saldata");
-
-                    continue;
-                }
-
-                $dues[$due->id] = $amount;
-                $available -= $amount;
-
-                if ($amount < $due->residualCents()) {
-                    $this->report->note('Incassi parziali: nel prototipo la fattura risultava saldata', sprintf('%s: incassati %s, restano %s', $due->invoice->number, Cents::format($amount), Cents::format($due->residualCents() - $amount)));
-                }
-            }
-
-            if ($dues !== []) {
-                $this->matching->match($transaction, $dues);
-
-                if ($available > 0) {
-                    $this->report->note('Collegamenti da rivedere', "{$label}: ".Cents::format($available).' in più rispetto alle fatture');
-                }
-            }
+            $this->matching->connect($transaction, implode('+', $found));
         } catch (BillingException $exception) {
             $this->report->note('Collegamenti da rivedere', "{$label}: {$exception->getMessage()}");
         }
@@ -684,7 +633,7 @@ final class PrototypeImport
                 continue;
             }
 
-            $this->payManually($due, $due->residualCents(), null);
+            $this->payments->collect($due);
             $this->report->note('Fatture incassate senza la data del pagamento', $invoice->number);
         }
     }
@@ -712,30 +661,28 @@ final class PrototypeImport
                 $iban = null;
             }
 
-            $check = Backup::text($row['vop'] ?? null, 500);
             $contact = ($iban === null ? null : BillingContact::query()->whereIban($iban)->first())
                 ?? BillingContact::query()->get()->first(fn (BillingContact $contact) => PartyName::same($contact->name, $name));
 
-            $transfer = BankTransfer::create([
+            $transfer = BankTransfer::forceCreate([
                 'billing_contact_id' => $contact?->id,
                 'beneficiary_name' => $name,
                 'iban' => $iban,
                 'amount' => Cents::toDecimal($cents),
                 'ordered_on' => $orderedOn,
                 'reference' => Backup::text($row['trn'] ?? null, 100) ?: null,
-                'description' => trim(Backup::text($row['cau'] ?? null).($check === '' ? '' : "\nVerifica del beneficiario: {$check}")) ?: null,
+                'description' => Backup::text($row['cau'] ?? null) ?: null,
                 'bank_status' => Backup::text($row['stato'] ?? null, 100) ?: null,
+                'payee_mismatch' => preg_match('/non corr/iu', Backup::text($row['vop'] ?? null)) === 1,
                 'count_in_forecast' => empty($row['no']),
+                'created_at' => $this->createdAt($row),
             ]);
+            Invoice::query()->whereKey($this->paidWith[$transfer->reference] ?? [])->update(['bank_transfer_id' => $transfer->id]);
             $this->report->imported('Bonifici', $cents);
             $this->attachPdf($transfer, $row['id'] ?? null, 'bank_transfers_media', "bonifico-{$orderedOn->toDateString()}");
         }
 
-        $proposals = count($this->matching->transferProposals());
-
-        if ($proposals > 0) {
-            $this->report->note('Da fare nella pagina Movimenti', "confermare {$proposals} abbinamenti tra bonifici e movimenti: fino ad allora quei bonifici risultano in attesa");
-        }
+        $this->matching->relinkTransfers();
     }
 
     private function importPlannedExpenses(): void
@@ -754,21 +701,30 @@ final class PrototypeImport
                 continue;
             }
 
-            // Nel prototipo le spese dei mesi passati sparivano da sole: qui conterebbero come ancora da pagare
-            $isPast = $plannedOn->lt($this->backup->savedOn->startOfMonth());
-
-            if ($isPast) {
-                $this->report->note('Spese presunte di mesi passati: importate ma non contate nella previsione', $name);
-            }
-
-            PlannedExpense::create([
+            PlannedExpense::forceCreate([
                 'description' => $name,
                 'amount' => Cents::toDecimal($cents),
                 'planned_on' => $plannedOn,
-                'is_counted' => ! $isPast && ($row['ok'] ?? true) !== false,
+                'is_counted' => ($row['ok'] ?? true) !== false,
+                'created_at' => $this->createdAt($row),
             ]);
             $this->report->imported('Spese presunte', $cents);
         }
+    }
+
+    /**
+     * Una spesa presunta sparisce solo con ricevute e movimenti caricati dopo: gli id del prototipo dicono l'ordine.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    private function createdAt(array $row): CarbonImmutable
+    {
+        $this->createdAt ??= collect(['bon', 'bk.im', 'prog'])
+            ->flatMap(fn (string $key) => array_column($this->backup->rows($key), 'id'))
+            ->map(fn (mixed $id) => (int) Backup::text($id))->unique()->sortDesc()->values()->flip()
+            ->map(fn (int $position) => $this->startedAt->subSeconds($position))->all();
+
+        return $this->createdAt[(int) Backup::text($row['id'] ?? null)] ?? $this->startedAt;
     }
 
     private function write(string $label, InvoiceData $data): ?Invoice
@@ -791,11 +747,6 @@ final class PrototypeImport
         $expected = Backup::date($value);
 
         return $expected === null || $dueOn?->equalTo($expected) ? null : $expected;
-    }
-
-    private function payManually(InvoiceDue $due, int $cents, ?CarbonImmutable $paidOn): void
-    {
-        $due->payments()->create(['amount' => Cents::toDecimal($cents), 'paid_on' => $paidOn, 'source' => InvoicePayment::SOURCE_MANUAL]);
     }
 
     private function attachPdf(Model $model, mixed $id, string $directory, string $name): void

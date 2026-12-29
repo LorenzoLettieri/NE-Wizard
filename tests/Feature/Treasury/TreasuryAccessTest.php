@@ -3,24 +3,17 @@
 namespace Tests\Feature\Treasury;
 
 use App\Livewire\BankAccountsManager;
-use App\Livewire\BankAccountsOverview;
-use App\Livewire\BankStatementImportForm;
-use App\Livewire\BankTransactionForm;
-use App\Livewire\BankTransactionsTable;
-use App\Livewire\BankTransferForm;
-use App\Livewire\BankTransferReceiptsForm;
-use App\Livewire\BankTransfersTable;
-use App\Livewire\BillingContactForm;
-use App\Livewire\CashForecastBoard;
+use App\Livewire\Billing\AnalysisTab;
+use App\Livewire\Billing\CashFlowTab;
+use App\Livewire\Billing\ImportTab;
+use App\Livewire\Billing\RecurringTab;
+use App\Livewire\Billing\TransactionsTab;
+use App\Livewire\Billing\TransfersTab;
 use App\Livewire\ExpenseCategoriesManager;
-use App\Livewire\LateInterestRatesManager;
-use App\Livewire\MatchProposals;
-use App\Livewire\OwnersWithdrawalSimulator;
-use App\Livewire\PartyAnalysis;
-use App\Livewire\TreasuryStats;
 use App\Models\Media;
-use App\Services\Treasury\TransactionMatching;
+use App\Models\User;
 use App\Support\Authorization\PermissionCatalog as P;
+use App\Support\Billing\BillingTab;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\Feature\Billing\BillingTestCase;
@@ -37,108 +30,71 @@ class TreasuryAccessTest extends BillingTestCase
 
     private const EDITOR = [P::FATTURE_ACCESS, P::TESORERIA_ACCESS, P::TESORERIA_EDIT];
 
-    public function test_pages_follow_the_permissions(): void
+    public function test_tabs_and_pages_follow_the_permissions(): void
     {
-        $transfer = $this->transfer(5000);
-        $read = [route('tesoreria.movimenti'), route('tesoreria.bonifici'), route('tesoreria.previsione'), route('reports.tesoreria'), route('reports.clienti-fornitori')];
-        $edit = [route('tesoreria.import'), route('tesoreria.bonifici.import'), route('tesoreria.bonifici.create'), route('tesoreria.bonifici.edit', $transfer), route('fatture.impostazioni')];
+        $open = fn (User $user): array => array_map(fn (BillingTab $tab) => $tab->value, BillingTab::openTo($user));
+        $read = [BillingTab::CashFlow, BillingTab::Recurring, BillingTab::Transactions, BillingTab::Transfers, BillingTab::Analysis];
 
-        foreach ([...$read, ...$edit] as $url) {
-            $this->actingAs($this->admin())->get($url)->assertOk();
-            $this->actingAs($this->userWith())->get($url)->assertForbidden();
-            $this->actingAs($this->userWith(...self::EDITOR))->get($url)->assertOk();
+        foreach ($read as $tab) {
+            $this->assertNotContains($tab->value, $open($this->userWith(...self::INVOICES_ONLY)));
+            $this->assertContains($tab->value, $open($this->userWith(...self::READER)));
         }
 
-        foreach ($read as $url) {
-            $this->actingAs($this->userWith(...self::INVOICES_ONLY))->get($url)->assertForbidden();
-            $this->actingAs($this->userWith(...self::READER))->get($url)->assertOk();
-        }
+        // L'estratto conto si importa solo con la modifica
+        $this->assertNotContains(BillingTab::Import->value, $open($this->userWith(...self::READER)));
+        $this->assertContains(BillingTab::Import->value, $open($this->userWith(...self::EDITOR)));
 
-        foreach ($edit as $url) {
-            $this->actingAs($this->userWith(...self::READER))->get($url)->assertForbidden();
+        foreach ([[self::INVOICES_ONLY, 403], [self::READER, 403], [self::EDITOR, 200]] as [$permissions, $status]) {
+            $this->actingAs($this->userWith(...$permissions))->get(route('fatturazione.impostazioni'))->assertStatus($status);
         }
-
-        $this->actingAs($this->userWith(...self::READER))->delete(route('tesoreria.bonifici.delete', $transfer))->assertForbidden();
-        $this->actingAs($this->userWith(...self::EDITOR))->delete(route('tesoreria.bonifici.delete', $transfer))->assertRedirect();
-        $this->assertModelMissing($transfer);
     }
 
     public function test_components_check_the_permission_by_themselves(): void
     {
-        foreach ([BankTransactionsTable::class, BankTransfersTable::class, BankAccountsOverview::class, CashForecastBoard::class, TreasuryStats::class, PartyAnalysis::class] as $component) {
+        foreach ([CashFlowTab::class, RecurringTab::class, TransactionsTab::class, TransfersTab::class, AnalysisTab::class] as $component) {
             Livewire::actingAs($this->userWith(...self::INVOICES_ONLY))->test($component)->assertForbidden();
             Livewire::actingAs($this->userWith(...self::READER))->test($component)->assertOk();
         }
 
-        foreach ([BankStatementImportForm::class, BankTransactionForm::class, BankTransferForm::class, BankTransferReceiptsForm::class, MatchProposals::class, BankAccountsManager::class, ExpenseCategoriesManager::class, LateInterestRatesManager::class] as $component) {
+        foreach ([ImportTab::class, BankAccountsManager::class, ExpenseCategoriesManager::class] as $component) {
             Livewire::actingAs($this->userWith(...self::READER))->test($component)->assertForbidden();
             Livewire::actingAs($this->userWith(...self::EDITOR))->test($component)->assertOk();
         }
     }
 
-    /** La tesoreria da sola non basta: il prelievo dei soci ha il suo permesso */
-    public function test_owners_withdrawal_needs_its_own_permission(): void
+    public function test_permissions_bring_the_ones_they_need(): void
     {
-        $owner = $this->userWith(...self::READER, ...[P::TESORERIA_SOCI]);
-        $url = route('reports.prelievo-soci');
-
-        $this->actingAs($this->userWith(...self::EDITOR))->get($url)->assertForbidden();
-        $this->actingAs($this->userWith(...self::EDITOR))->get(route('reports.tesoreria'))->assertOk()->assertDontSee('Prelievo soci');
-        $this->actingAs($owner)->get($url)->assertOk()->assertDontSee('Ricorda questi valori');
-        $this->actingAs($this->admin())->get($url)->assertOk()->assertSee('Ricorda questi valori');
-        Livewire::actingAs($this->userWith(...self::EDITOR))->test(OwnersWithdrawalSimulator::class)->assertForbidden();
-        Livewire::actingAs($owner)->test(OwnersWithdrawalSimulator::class)->call('save')->assertForbidden();
-    }
-
-    public function test_tesoreria_alone_does_not_open_anything(): void
-    {
-        $this->actingAs($this->userWith(P::TESORERIA_ACCESS, P::TESORERIA_EDIT))->get(route('tesoreria.movimenti'))->assertForbidden();
         $this->assertEqualsCanonicalizing(self::EDITOR, P::withImplied([P::TESORERIA_EDIT]));
         $this->assertEqualsCanonicalizing([...self::READER, P::TESORERIA_SOCI], P::withImplied([P::TESORERIA_SOCI]));
     }
 
-    public function test_a_reader_cannot_delete_a_statement(): void
+    /** Chi importa solo le fatture apre "Importa" ma non vede e non tocca gli estratti conto */
+    public function test_who_imports_invoices_does_not_reach_the_statements(): void
     {
-        $statement = $this->statement();
+        $statement = $this->transaction(-100, description: 'RISERVATO')->statement;
+        $tab = fn () => Livewire::actingAs($this->userWith(...self::INVOICES_ONLY))->test(ImportTab::class);
 
-        Livewire::actingAs($this->userWith(...self::READER))->test(BankAccountsOverview::class)->call('deleteStatement', $statement->id)->assertForbidden();
-        $this->assertModelExists($statement);
-        Livewire::actingAs($this->userWith(...self::EDITOR))->test(BankAccountsOverview::class)->call('deleteStatement', $statement->id)->assertOk();
+        $tab()->assertOk()->assertDontSee('conto.csv');
+        $tab()->call('askDelete', $statement->id)->assertForbidden();
+        $tab()->call('review')->assertForbidden();
+        $tab()->call('chooseAccount', $statement->bank_account_id)->assertForbidden();
+
+        Livewire::actingAs($this->userWith(...self::EDITOR))->test(ImportTab::class)->assertSee('conto.csv')->call('askDelete', $statement->id)->call('deleteStatement');
         $this->assertModelMissing($statement);
     }
 
-    /** Criterio di accettazione: con i soli permessi delle fatture non arriva nessun dato della banca */
-    public function test_invoice_users_never_receive_bank_data(): void
+    public function test_transfers_are_changed_only_by_editors(): void
     {
-        $contact = $this->contact('Cliente Prova Srl', ['iban' => self::IBAN]);
-        $due = $this->invoice()->dues->sole();
-        $transaction = $this->transaction(100000, description: 'DESCRIZIONE RISERVATA');
-        app(TransactionMatching::class)->match($transaction, [$due->id => 100000]);
-        $user = $this->userWith(...self::INVOICES_ONLY);
+        $transfer = $this->transfer(5000);
+        $reader = fn () => Livewire::actingAs($this->userWith(...self::READER))->test(TransfersTab::class);
 
-        foreach (['fatture.table', 'fatture.scadenze', 'fatture.contatti', 'fatture.impostazioni', 'reports.fatturato'] as $route) {
-            $html = $this->actingAs($user)->get(route($route))->assertOk()->assertDontSee('RISERVATA')->getContent();
-            $this->assertStringNotContainsString('tesoreria', $html, $route);
-        }
+        $reader()->assertSee('Mario Rossi')->call('setCounted', $transfer->id, false)->assertForbidden();
+        $reader()->call('askDelete', $transfer->id)->assertForbidden();
 
-        $form = Livewire::actingAs($user)->test(BillingContactForm::class)->call('edit', $contact->id)->assertSet('iban', null)->assertDontSee('IBAN');
-        $this->assertStringNotContainsString('0542811101000000123456', json_encode($form->snapshot));
-        Livewire::actingAs($user)->test(\App\Livewire\InvoicePaymentForm::class)->call('open', $due->id)->assertSee('dalla banca')->assertDontSee('RISERVATA');
-    }
-
-    public function test_only_treasury_editors_can_change_an_iban(): void
-    {
-        $contact = $this->contact('Fornitore', ['iban' => self::IBAN]);
-
-        Livewire::actingAs($this->userWith(...self::INVOICES_ONLY))->test(BillingContactForm::class)
-            ->call('edit', $contact->id)->set('iban', self::OTHER_IBAN)->set('city', 'Roma')->call('save')->assertHasNoErrors();
-        $this->assertSame([self::IBAN, 'Roma'], [$contact->refresh()->iban, $contact->city]);
-
-        Livewire::actingAs($this->userWith(P::FATTURE_EDIT, ...self::EDITOR))->test(BillingContactForm::class)
-            ->call('edit', $contact->id)->assertSet('iban', 'IT60 X054 2811 1010 0000 0123 456')
-            ->set('iban', 'IT60X0542811101000000123457')->call('save')->assertHasErrors('iban')
-            ->set('iban', 'it51 x030 0203 2800 0040 0162 854')->call('save')->assertHasNoErrors();
-        $this->assertSame(self::OTHER_IBAN, $contact->refresh()->iban);
+        $editor = Livewire::actingAs($this->userWith(...self::EDITOR))->test(TransfersTab::class)->call('setCounted', $transfer->id, false);
+        $this->assertFalse($transfer->refresh()->count_in_forecast);
+        $editor->call('askDelete', $transfer->id)->call('delete');
+        $this->assertModelMissing($transfer);
     }
 
     public function test_ibans_are_encrypted_searchable_and_hidden(): void
@@ -163,10 +119,5 @@ class TreasuryAccessTest extends BillingTestCase
 
         $this->actingAs($this->userWith(...self::INVOICES_ONLY))->get(route('media.download', $media))->assertForbidden();
         $this->actingAs($this->userWith(...self::READER))->get(route('media.download', $media))->assertOk()->assertDownload('ricevuta.pdf');
-
-        $url = route('media.uploads.process', ['context' => 'bank_transfer', 'form_token' => 'nuovo']);
-        $headers = ['Upload-Length' => '9', 'Upload-Name' => 'ricevuta.pdf'];
-        $this->actingAs($this->userWith(...self::READER))->post($url, [], $headers)->assertForbidden();
-        $this->actingAs($this->userWith(...self::EDITOR))->post($url, [], $headers)->assertSuccessful();
     }
 }

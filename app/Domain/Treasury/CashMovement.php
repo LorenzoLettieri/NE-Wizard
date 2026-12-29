@@ -13,6 +13,5 @@ final readonly class CashMovement
         public CarbonImmutable $on,
         public int $cents,
         public ?string $category = null,
-        public bool $isFixedCost = false,
     ) {}
 }

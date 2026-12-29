@@ -2,11 +2,10 @@
 
 namespace Tests\Feature\Billing;
 
-use App\Domain\Billing\InvoiceBalance;
 use App\Models\Invoice;
+use App\Models\InvoicePayment;
 use App\Services\Billing\BillingException;
 use App\Services\Billing\DuplicateInvoiceException;
-use App\Services\Billing\InvoicePayments;
 use App\Services\Billing\InvoiceWriter;
 use Carbon\CarbonImmutable;
 
@@ -73,7 +72,7 @@ class InvoiceWriterTest extends BillingTestCase
         [$near, $far] = $invoice->fresh()->dues->all();
         $this->assertSame(60000, $near->residualCents());
         $this->assertSame(0, $far->residualCents());
-        $this->assertSame(0, $note->unappliedCreditCents());
+        $this->assertSame('400.00', number_format($note->creditApplications()->sum('amount'), 2, '.', ''));
     }
 
     public function test_credit_note_cannot_go_below_zero(): void
@@ -81,8 +80,8 @@ class InvoiceWriterTest extends BillingTestCase
         $invoice = $this->invoice(['totalCents' => 30000]);
         $note = $this->note();
 
-        $this->assertSame(InvoiceBalance::SETTLED, $invoice->fresh()->balance()->status());
-        $this->assertSame(10000, $note->unappliedCreditCents());
+        $this->assertSame(0, $this->residual($invoice->fresh()));
+        $this->assertSame('300.00', number_format($note->creditApplications()->sum('amount'), 2, '.', ''));
     }
 
     public function test_credit_note_waits_for_its_invoice(): void
@@ -93,7 +92,7 @@ class InvoiceWriterTest extends BillingTestCase
         $invoice = $this->invoice();
 
         $this->assertTrue($note->fresh()->creditedInvoice->is($invoice));
-        $this->assertSame(60000, $invoice->balance()->residualCents());
+        $this->assertSame(60000, $this->residual($invoice));
     }
 
     public function test_credit_note_date_selects_the_right_year(): void
@@ -110,11 +109,11 @@ class InvoiceWriterTest extends BillingTestCase
     {
         $invoice = $this->invoice();
         $note = $this->note();
-        $this->assertSame(60000, $invoice->fresh()->balance()->residualCents());
+        $this->assertSame(60000, $this->residual($invoice->fresh()));
 
         $this->writer()->delete($note);
 
-        $this->assertSame(100000, $invoice->fresh()->balance()->residualCents());
+        $this->assertSame(100000, $this->residual($invoice->fresh()));
     }
 
     public function test_changing_a_credit_note_recalculates_the_residual(): void
@@ -127,21 +126,21 @@ class InvoiceWriterTest extends BillingTestCase
             'totalCents' => 10000, 'creditedNumber' => '1', 'creditedInvoiceId' => $invoice->id,
         ]));
 
-        $this->assertSame(90000, $invoice->fresh()->balance()->residualCents());
+        $this->assertSame(90000, $this->residual($invoice->fresh()));
     }
 
     public function test_update_keeps_dues_and_their_payments(): void
     {
         $invoice = $this->invoice();
         $due = $invoice->dues->first();
-        app(InvoicePayments::class)->record($due, 30000, CarbonImmutable::parse('2026-12-01'));
+        $due->payments()->create(['amount' => '300.00', 'source' => InvoicePayment::SOURCE_MANUAL]);
 
         $updated = $this->writer()->update($invoice, $this->invoiceData([
             'dues' => [$this->line(50000, '2026-12-15', $due->id), $this->line(50000, '2027-01-15')],
         ]));
 
         $this->assertCount(2, $updated->dues);
-        $this->assertSame(70000, $updated->balance()->residualCents());
+        $this->assertSame(70000, $this->residual($updated));
         $this->assertSame('2026-12-15', $due->fresh()->due_on->toDateString());
     }
 
@@ -149,7 +148,7 @@ class InvoiceWriterTest extends BillingTestCase
     {
         $invoice = $this->invoice();
         $due = $invoice->dues->first();
-        app(InvoicePayments::class)->record($due, 60000, CarbonImmutable::parse('2026-12-01'));
+        $due->payments()->create(['amount' => '600.00', 'source' => InvoicePayment::SOURCE_MANUAL]);
 
         foreach ([
             [$this->line(50000, '2026-12-15', $due->id), $this->line(50000)],
@@ -159,7 +158,7 @@ class InvoiceWriterTest extends BillingTestCase
                 $this->writer()->update($invoice, $this->invoiceData(['dues' => $dues]));
                 $this->fail('La modifica andava rifiutata.');
             } catch (BillingException) {
-                $this->assertSame(40000, $invoice->fresh()->balance()->residualCents());
+                $this->assertSame(40000, $this->residual($invoice->fresh()));
                 $this->assertCount(1, $invoice->fresh()->dues);
             }
         }

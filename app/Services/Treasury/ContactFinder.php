@@ -38,18 +38,33 @@ final class ContactFinder
 
     public function isOwnIban(?string $iban): bool
     {
-        $this->ownIbans ??= array_fill_keys(BankAccount::query()->whereNotNull('iban_hash')->pluck('iban_hash')->all(), true);
+        $this->ownIbans ??= array_fill_keys(array_filter([
+            BillingSetting::current()->iban_hash,
+            ...BankAccount::query()->pluck('iban_hash')->all(),
+        ]), true);
 
         return isset($this->ownIbans[Iban::hash($iban) ?? '']);
     }
 
+    /** Le distinte della banca riportano il conto da cui parte il bonifico: è nostro */
+    public function rememberOwnIban(?string $iban): void
+    {
+        if ($iban === null || $this->isOwnIban($iban)) {
+            return;
+        }
+
+        $account = BankAccount::query()->whereNull('iban_hash')->orderBy('id')->first() ?? new BankAccount(['name' => 'Conto '.substr($iban, -4)]);
+        $account->fill(['iban' => $iban])->save();
+        $this->ownIbans[Iban::hash($iban)] = true;
+    }
+
     /**
-     * I contatti dei documenti che non sono in rubrica, senza ripetizioni e senza la nostra azienda.
+     * Divide i contatti dei documenti tra nuovi e già in rubrica, senza ripetizioni e senza la nostra azienda.
      *
      * @param  list<DetectedContact>  $detected
-     * @return list<DetectedContact>
+     * @return array{new: list<DetectedContact>, known: list<array{BillingContact, DetectedContact}>}
      */
-    public function missing(array $detected): array
+    public function compare(array $detected): array
     {
         $company = (string) BillingSetting::current()->company_name;
         $unique = [];
@@ -70,14 +85,21 @@ final class ContactFinder
             $unique[] = $contact;
         }
 
-        return array_values(array_filter($unique, fn (DetectedContact $contact) => ! $this->isKnown($contact)));
+        $result = ['new' => [], 'known' => []];
+
+        foreach ($unique as $contact) {
+            $known = $this->known($contact);
+            $known === null ? $result['new'][] = $contact : $result['known'][] = [$known, $contact];
+        }
+
+        return $result;
     }
 
-    private function isKnown(DetectedContact $contact): bool
+    private function known(DetectedContact $contact): ?BillingContact
     {
         $hash = Iban::hash($contact->iban);
 
-        return $this->contacts()->contains(fn (BillingContact $known) => ($hash !== null && $known->iban_hash === $hash)
+        return $this->contacts()->first(fn (BillingContact $known) => ($hash !== null && $known->iban_hash === $hash)
             || PartyName::similar($known->name, $contact->name)
             // La banca aggiunge spesso la città o la filiale dopo il nome del cliente
             || ($contact->role === 'cliente' && PartyName::appearsIn($contact->name, $known->name)));

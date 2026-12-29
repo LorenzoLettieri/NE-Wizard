@@ -2,157 +2,179 @@
 
 namespace Tests\Feature\Treasury;
 
+use App\Livewire\Billing\TransactionsTab;
 use App\Models\Invoice;
 use App\Models\InvoicePayment;
+use App\Models\RecurringExpense;
 use App\Services\Billing\BillingException;
 use App\Services\Billing\InvoicePayments;
+use App\Services\Treasury\StatementImport;
 use App\Services\Treasury\TransactionMatching;
+use App\Support\Authorization\PermissionCatalog as P;
 use Carbon\CarbonImmutable;
+use Livewire\Livewire;
 use Tests\Feature\Billing\BillingTestCase;
 use Tests\Feature\Billing\BuildsInvoices;
 
+/** "Collegato a": un'entrata paga una o più fatture emesse, un'uscita una voce ricorrente */
 class TransactionMatchingTest extends BillingTestCase
 {
     use BuildsInvoices;
     use BuildsTreasury;
 
-    /** Caso che il pacchetto sbaglia: segnava incassata l'intera fattura */
-    public function test_a_500_euro_transfer_on_a_1000_euro_invoice_leaves_500(): void
-    {
-        $due = $this->invoice(['totalCents' => 100000])->dues->sole();
-        $transaction = $this->transaction(50000);
-
-        $this->matching()->match($transaction, [$due->id => 50000], $this->admin());
-
-        $this->assertSame(50000, $due->refresh()->residualCents());
-        $payment = $due->payments->sole();
-        $this->assertSame(['banca', '2026-12-10', $transaction->id], [$payment->source, $payment->paid_on->toDateString(), $payment->bank_transaction_id]);
-        $this->assertSame(0, $transaction->refresh()->unmatchedCents());
-    }
-
-    /** Caso che il pacchetto sbaglia: annullava anche gli incassi scritti a mano */
-    public function test_deleting_a_statement_keeps_payments_recorded_by_hand(): void
-    {
-        $due = $this->invoice(['totalCents' => 100000])->dues->sole();
-        $transaction = $this->transaction(40000);
-        app(InvoicePayments::class)->record($due, 30000, CarbonImmutable::parse('2026-12-05'));
-        $this->matching()->match($transaction, [$due->id => 40000]);
-
-        $transaction->statement->delete();
-
-        $this->assertSame([InvoicePayment::SOURCE_MANUAL], $due->refresh()->payments->pluck('source')->all());
-        $this->assertSame(70000, $due->residualCents());
-    }
-
-    public function test_one_movement_can_cover_many_dues_and_one_due_many_movements(): void
+    public function test_one_movement_pays_more_invoices_and_can_change_its_mind(): void
     {
         $first = $this->invoice(['number' => '1', 'totalCents' => 30000])->dues->sole();
         $second = $this->invoice(['number' => '2', 'totalCents' => 50000])->dues->sole();
+        $transaction = $this->transaction(80000);
 
-        $this->matching()->match($this->transaction(60000), [$first->id => 30000, $second->id => 30000]);
-        $this->matching()->match($this->transaction(20000), [$second->id => 20000]);
+        $this->matching()->connect($transaction, "f{$first->id}+f{$second->id}", $this->admin());
+        $this->assertSame([true, true], [$first->fresh()->isCollected(), $second->fresh()->isCollected()]);
+        $this->assertSame(["f{$first->id}+f{$second->id}", 'Fattura 1 + 2'], TransactionMatching::currentLink($transaction->fresh()));
 
-        $this->assertSame([0, 0], [$first->refresh()->residualCents(), $second->refresh()->residualCents()]);
-    }
+        $this->matching()->connect($transaction, "f{$second->id}");
+        $this->assertSame([false, true], [$first->fresh()->isCollected(), $second->fresh()->isCollected()]);
 
-    public function test_amounts_cannot_exceed_the_movement_or_the_due(): void
-    {
-        $due = $this->invoice(['totalCents' => 100000])->dues->sole();
-
-        $this->assertRefused(fn () => $this->matching()->match($this->transaction(5000), [$due->id => 6000]), 'superano');
-        $this->assertRefused(fn () => $this->matching()->match($this->transaction(200000), [$due->id => 150000]), 'residuo');
+        $this->matching()->connect($transaction, '');
         $this->assertSame(0, InvoicePayment::count());
     }
 
-    public function test_income_goes_to_issued_invoices_and_expenses_to_received_ones(): void
+    public function test_an_expense_pays_a_recurring_item_only_in_its_month(): void
+    {
+        $rent = RecurringExpense::create(['name' => 'Affitto', 'amount' => '400.00'])->refresh();
+        $transaction = $this->transaction(-41000, '2026-12-04');
+
+        $this->matching()->connect($transaction, "v{$rent->id}");
+        $this->assertSame([true, false], [$rent->fresh()->isPaidIn($this->month('2026-12')), $rent->fresh()->isPaidIn($this->month('2027-01'))]);
+
+        $this->matching()->connect($transaction, '');
+        $this->assertFalse($rent->fresh()->isPaidIn($this->month('2026-12')));
+        $this->assertNull($transaction->fresh()->recurring_expense_id);
+    }
+
+    public function test_links_of_the_wrong_kind_are_refused(): void
     {
         $issued = $this->invoice()->dues->sole();
         $received = $this->invoice(['direction' => Invoice::RECEIVED])->dues->sole();
+        $rent = RecurringExpense::create(['name' => 'Affitto', 'amount' => '400.00']);
 
-        $this->assertRefused(fn () => $this->matching()->match($this->transaction(-100000), [$issued->id => 100000]), 'ricevuta');
-        $this->matching()->match($this->transaction(-100000), [$received->id => 100000]);
-
-        $this->assertSame(0, $received->refresh()->residualCents());
+        foreach ([[-100000, "f{$issued->id}"], [100000, "f{$received->id}"], [100000, "v{$rent->id}"], [100000, 'x1'], [100000, "f{$issued->id}; drop"]] as [$cents, $link]) {
+            try {
+                $this->matching()->connect($this->transaction($cents), $link);
+                $this->fail("Collegamento accettato: {$link}");
+            } catch (BillingException) {
+                $this->assertSame(0, InvoicePayment::count());
+            }
+        }
     }
 
-    public function test_an_internal_transfer_is_never_matched(): void
+    public function test_an_invoice_already_collected_is_not_paid_twice(): void
     {
         $due = $this->invoice()->dues->sole();
-        $transaction = $this->transaction(100000, attributes: ['is_internal_transfer' => true]);
+        $first = $this->transaction(100000);
+        $second = $this->transaction(100000);
+        $this->matching()->connect($first, "f{$due->id}");
 
-        $this->assertSame([], $this->matching()->invoiceProposals());
-        $this->assertRefused(fn () => $this->matching()->match($transaction, [$due->id => 100000]), 'conti propri');
+        Livewire::actingAs($this->admin())->test(TransactionsTab::class)->call('setLink', $second->id, "f{$due->id}")
+            ->assertSee('La fattura 1 risulta già incassata.');
+        $this->assertSame($first->id, InvoicePayment::sole()->bank_transaction_id);
     }
 
-    public function test_proposals_cover_both_directions_and_skip_matched_movements(): void
+    public function test_only_a_cited_invoice_with_the_right_amount_is_settled_alone(): void
     {
-        $issued = $this->invoice(['number' => '7'])->dues->sole();
-        $received = $this->invoice(['direction' => Invoice::RECEIVED, 'totalCents' => 25000, 'contactId' => $this->contact('Fornitore Prova')->id])->dues->sole();
-        $income = $this->transaction(100000, description: 'Da CLIENTE PROVA SRL; fatt 7');
-        $expense = $this->transaction(-25000, description: 'VS DISP');
+        $cited = $this->invoice(['number' => '7'])->dues->sole();
+        $sameAmount = $this->invoice(['number' => '8', 'totalCents' => 30000])->dues->sole();
+        $wrongAmount = $this->invoice(['number' => '9', 'totalCents' => 40000])->dues->sole();
+        $this->transaction(100000, description: 'Da CLIENTE PROVA SRL; fatt 7');
+        $this->transaction(30000, description: 'Bonifico');
+        $this->transaction(45000, description: 'Da CLIENTE PROVA SRL; fatt 9');
 
-        $proposals = $this->matching()->invoiceProposals();
-        $this->assertTrue($proposals[$income->id]->isStrong);
-        $this->assertSame([$issued->id => 100000], $proposals[$income->id]->dues);
-        $this->assertFalse($proposals[$expense->id]->isStrong);
-        $this->assertSame([$received->id => 25000], $proposals[$expense->id]->dues);
-
-        $this->matching()->match($income, $proposals[$income->id]->dues);
-        $this->assertArrayNotHasKey($income->id, $this->matching()->invoiceProposals());
-
-        $this->matching()->unmatch($income);
-        $this->assertArrayHasKey($income->id, $this->matching()->invoiceProposals());
+        $this->assertSame(1, $this->matching()->settleCited());
+        $this->assertSame([true, false, false], [$cited->fresh()->isCollected(), $sameAmount->fresh()->isCollected(), $wrongAmount->fresh()->isCollected()]);
+        $this->assertSame(0, $this->matching()->settleCited());
     }
 
-    public function test_the_description_of_the_linked_transfer_helps_the_match(): void
+    public function test_an_internal_transfer_never_collects_an_invoice(): void
     {
-        $this->invoice(['number' => '55', 'direction' => Invoice::RECEIVED, 'contactId' => $this->contact('Fornitore Prova')->id]);
-        $transaction = $this->transaction(-100000, description: 'VS DISP TELEMATICA');
-        $this->transfer(100000, attributes: ['beneficiary_name' => 'Fornitore Prova', 'description' => 'Saldo fattura 55', 'bank_transaction_id' => $transaction->id]);
+        $this->invoice(['number' => '7']);
+        $this->transaction(100000, description: 'fatt 7', attributes: ['is_internal_transfer' => true]);
 
-        $this->assertTrue($this->matching()->invoiceProposals()[$transaction->id]->isStrong);
+        $this->assertSame(0, $this->matching()->settleCited());
     }
 
-    public function test_bank_payments_are_not_removed_from_the_due_window(): void
+    public function test_before_importing_a_link_is_proposed_only_when_it_is_clear(): void
     {
-        $due = $this->invoice()->dues->sole();
-        $this->matching()->match($this->transaction(100000), [$due->id => 100000]);
+        $due = $this->invoice(['totalCents' => 30000])->dues->sole();
+        $rent = RecurringExpense::create(['name' => 'Affitto', 'amount' => '400.00']);
+        RecurringExpense::create(['name' => 'Assicurazione', 'amount' => '90.00']);
+        RecurringExpense::create(['name' => 'Telefono', 'amount' => '90.00']);
+        $line = fn (int $cents, string $on, bool $isDuplicate = false) => ['bookedOn' => $on, 'description' => 'Movimento', 'cents' => $cents, 'isDuplicate' => $isDuplicate];
 
-        $this->assertRefused(fn () => app(InvoicePayments::class)->remove($due->payments()->sole()), 'movimento bancario');
+        $links = $this->matching()->suggestLinks([
+            $line(30000, '2026-12-01', true),
+            $line(30000, '2026-12-02'),
+            $line(-40000, '2026-12-03'),
+            $line(-40000, '2026-12-04'),
+            $line(-40000, '2027-01-04'),
+            $line(-9000, '2026-12-05'),
+        ]);
+
+        ksort($links);
+        $this->assertSame([1 => "f{$due->id}", 2 => "v{$rent->id}", 4 => "v{$rent->id}"], $links);
     }
 
-    public function test_a_movement_is_linked_to_one_transfer_with_the_same_amount(): void
+    /** Caso che il pacchetto sbaglia: annullava anche gli incassi segnati a mano */
+    public function test_deleting_a_statement_keeps_the_invoices_collected_by_hand(): void
     {
-        $transaction = $this->transaction(-5000);
+        $manual = $this->invoice(['number' => '1'])->dues->sole();
+        $fromBank = $this->invoice(['number' => '2'])->dues->sole();
+        $transaction = $this->transaction(100000);
+        app(InvoicePayments::class)->collect($manual);
+        $this->matching()->connect($transaction, "f{$fromBank->id}");
+
+        app(StatementImport::class)->delete($transaction->statement);
+
+        $this->assertSame([true, false], [$manual->fresh()->isCollected(), $fromBank->fresh()->isCollected()]);
+    }
+
+    public function test_transfers_find_their_movement_and_wait_again_without_it(): void
+    {
+        $transaction = $this->transaction(-5000, '2026-12-10', 'VS DISP MARIO ROSSI');
         $transfer = $this->transfer(5000);
-        $other = $this->transfer(5000);
+        $this->transfer(5000);
 
-        $this->assertSame([$transfer->id => $transaction->id], $this->matching()->transferProposals());
-        $this->matching()->linkTransfer($transfer, $transaction);
-        $this->assertSame([], $this->matching()->transferProposals());
-        $this->assertRefused(fn () => $this->matching()->linkTransfer($other, $transaction), 'altro bonifico');
-        $this->assertRefused(fn () => $this->matching()->linkTransfer($this->transfer(1), $this->transaction(-2)), 'importi diversi');
+        $this->matching()->relinkTransfers();
+        $this->assertSame($transaction->id, $transfer->fresh()->bank_transaction_id);
 
-        // Eliminando l'estratto conto il bonifico torna in attesa
-        $transaction->statement->delete();
-        $this->assertNull($transfer->refresh()->bank_transaction_id);
+        app(StatementImport::class)->delete($transaction->statement);
+        $this->assertNull($transfer->fresh()->bank_transaction_id);
+    }
+
+    public function test_the_tab_searches_and_links(): void
+    {
+        $due = $this->invoice(['number' => '7'])->dues->sole();
+        $income = $this->transaction(99000, '2026-12-10', 'Da CLIENTE; ACCONTO 100%');
+        $this->transaction(-500, '2026-12-11', 'COMMISSIONI');
+
+        $tab = Livewire::actingAs($this->admin())->test(TransactionsTab::class)->assertSee('ACCONTO')->assertSee('COMMISSIONI')
+            ->set('search', '100%')->assertSee('ACCONTO')->assertDontSee('COMMISSIONI')
+            ->call('setLink', $income->id, "f{$due->id}")->assertSee('Fattura 7, Cliente Prova Srl');
+        // La differenza di importo non conta: la fattura risulta incassata
+        $this->assertTrue($due->fresh()->isCollected());
+        $tab->set('search', 'nulla')->assertDontSee('ACCONTO');
+
+        $reader = $this->userWith(P::FATTURE_ACCESS, P::TESORERIA_ACCESS);
+        Livewire::actingAs($reader)->test(TransactionsTab::class)->assertSee('ACCONTO')->call('setLink', $income->id, '')->assertForbidden();
+        $this->assertTrue($due->fresh()->isCollected());
+    }
+
+    private function month(string $month): CarbonImmutable
+    {
+        return CarbonImmutable::parse("{$month}-01");
     }
 
     private function matching(): TransactionMatching
     {
         return app(TransactionMatching::class);
-    }
-
-    private function assertRefused(callable $action, string $message): void
-    {
-        try {
-            $action();
-        } catch (BillingException $exception) {
-            $this->assertStringContainsString($message, $exception->getMessage());
-
-            return;
-        }
-
-        $this->fail('Operazione accettata');
     }
 }

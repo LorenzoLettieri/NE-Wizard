@@ -74,8 +74,8 @@ class StatementParserTest extends TestCase
         ]);
 
         $this->assertTrue($statement->signsUnknown);
-        $this->assertSame([-3000, -4000], $this->cents($statement->asOutgoing(true)));
-        $this->assertFalse($statement->asOutgoing(true)->signsUnknown);
+        $this->assertSame([-3000, 4000], $this->cents($statement->withChoices([], [0])));
+        $this->assertSame([-4000], $this->cents($statement->withChoices([0], [1])));
     }
 
     public function test_all_positive_amounts_confirmed_by_balances_are_income(): void

@@ -2,19 +2,25 @@
 
 namespace Tests\Feature\Treasury;
 
-use App\Domain\Treasury\StatementColumns;
+use App\Models\BankStatement;
 use App\Models\BankTransaction;
 use App\Models\BillingSetting;
 use App\Models\ExpenseCategory;
+use App\Models\RecurringExpense;
 use App\Services\Billing\BillingException;
 use App\Services\Treasury\AccountBalances;
 use App\Services\Treasury\ExpenseCategorizer;
 use App\Services\Treasury\StatementImport;
 use App\Services\Treasury\StatementImportOptions;
+use App\Services\Treasury\TransactionMatching;
+use Carbon\CarbonImmutable;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Billing\BillingTestCase;
+use Tests\Feature\Billing\BuildsInvoices;
 
 class StatementImportTest extends BillingTestCase
 {
+    use BuildsInvoices;
     use BuildsTreasury;
 
     /** @var list<string> */
@@ -40,8 +46,10 @@ class StatementImportTest extends BillingTestCase
         // Le entrate non hanno una categoria di spesa
         $this->assertNull(BankTransaction::incoming()->sole()->expense_category_id);
 
-        $balance = app(AccountBalances::class)->all()->sole();
-        $this->assertSame([150000, '2026-12-05', false], [$balance['cents'], $balance['on']->toDateString(), $balance['isManual']]);
+        // Il saldo della banca resta, la giacenza cambia solo se lo si sceglie
+        $this->assertSame(150000, app(AccountBalances::class)->fromBank()['cents']);
+        $this->assertNull(BillingSetting::current()->cash_balance);
+        $this->assertNull($result['balanceOn']);
     }
 
     public function test_reimporting_the_same_file_creates_nothing(): void
@@ -52,8 +60,8 @@ class StatementImportTest extends BillingTestCase
         $plan = $this->analyze($csv);
         $this->assertSame([true, true], array_column($plan['lines'], 'isDuplicate'));
 
-        $this->expectException(BillingException::class);
-        $this->import($csv);
+        $this->assertSame(0, $this->import($csv)['transactions']);
+        $this->assertSame([2, 1], [BankTransaction::count(), BankStatement::count()]);
     }
 
     public function test_duplicates_count_repetitions_and_ignore_the_description(): void
@@ -65,16 +73,6 @@ class StatementImportTest extends BillingTestCase
 
         $this->assertSame([true, false], array_column($this->analyze($csv)['lines'], 'isDuplicate'));
         $this->assertSame(1, $this->import($csv)['transactions']);
-        $this->assertSame(2, BankTransaction::count());
-    }
-
-    public function test_the_user_can_force_a_probable_duplicate(): void
-    {
-        $csv = $this->csv([['02/12/2026', 'Caffè', '-10,00']]);
-        $this->import($csv);
-
-        $this->import($csv, new StatementImportOptions($this->account()->id, forced: [0]));
-
         $this->assertSame(2, BankTransaction::count());
     }
 
@@ -97,73 +95,15 @@ class StatementImportTest extends BillingTestCase
         $this->assertSame(1, BankTransaction::count());
     }
 
-    public function test_amounts_without_sign_require_a_choice(): void
-    {
-        $csv = $this->csv([['02/12/2026', 'Uno', '10,00'], ['03/12/2026', 'Due', '20,00']]);
-        $plan = $this->analyze($csv);
-
-        $this->assertTrue($plan['needsDirection']);
-        $this->assertNull(app(StatementImport::class)->apply($this->file($csv), 'x.csv', $this->importOptions(), $plan['hash']));
-
-        $this->import($csv, new StatementImportOptions($this->account()->id, allOutgoing: true));
-        $this->assertSame(-3000, BankTransaction::all()->sum(fn ($transaction) => $transaction->cents()));
-    }
-
-    public function test_columns_are_asked_when_the_header_is_not_recognised(): void
-    {
-        $csv = "Quando;Cosa;Quanto\n02/12/2026;Spesa;-10,00";
-        $plan = $this->analyze($csv);
-
-        $this->assertTrue($plan['needsColumns']);
-        $this->assertSame(['Quando', 'Cosa', 'Quanto'], $plan['sample'][0]);
-
-        $options = new StatementImportOptions($this->account()->id, new StatementColumns(-1, 0, [1], amount: 2));
-        $this->assertSame(1, $this->import($csv, $options)['transactions']);
-    }
-
-    public function test_future_dates_are_refused(): void
-    {
-        $this->assertNotNull($this->analyze($this->csv([['02/12/2027', 'Uno', '-10,00']]))['fatal']);
-    }
-
-    public function test_a_balance_written_by_hand_is_used_when_the_file_has_none(): void
-    {
-        $this->import($this->csv([['02/12/2026', 'Uno', '-10,00']]), new StatementImportOptions($this->account()->id, closingCents: 5000));
-
-        $this->assertSame(5000, app(AccountBalances::class)->total()['cents']);
-    }
-
-    public function test_balance_adds_later_movements_and_falls_back_to_the_manual_one(): void
-    {
-        $account = $this->account('Conto Prova', ['manual_balance' => '100.00', 'manual_balance_on' => '2026-12-01']);
-        $this->statement($account);
-        $this->transaction(-2500, '2026-12-01');
-        $this->transaction(-3000, '2026-12-02');
-
-        $balance = app(AccountBalances::class)->all()->sole();
-        $this->assertSame([7000, true], [$balance['cents'], $balance['isManual']]);
-
-        $this->statement($account, ['closing_balance' => '500.00', 'closing_on' => '2026-12-01']);
-        $this->assertSame(47000, app(AccountBalances::class)->total()['cents']);
-    }
-
-    public function test_accounts_without_any_balance_are_reported_as_unknown(): void
-    {
-        $this->account();
-
-        $this->assertSame(['cents' => null, 'on' => null, 'unknown' => 1], app(AccountBalances::class)->total());
-    }
-
     public function test_transfers_between_own_accounts_are_marked_with_their_twin(): void
     {
         BillingSetting::current()->update(['company_name' => 'Azienda Prova Srl']);
-        $result = $this->import($this->csv([
+        $this->import($this->csv([
             ['02/12/2026', 'VS DISP GIROCONTO', '-300,00'],
             ['02/12/2026', 'Da AZIENDA PROVA S.R.L. giro', '300,00'],
             ['02/12/2026', 'Da CLIENTE saldo', '400,00'],
         ]));
 
-        $this->assertSame(2, $result['internal']);
         $this->assertSame(2, BankTransaction::where('is_internal_transfer', true)->whereNull('expense_category_id')->count());
     }
 
@@ -188,6 +128,64 @@ class StatementImportTest extends BillingTestCase
         $this->assertNull($income->refresh()->expense_category_id);
     }
 
+    /** Importi tutti senza segno: la persona scambia dare e avere riga per riga */
+    public function test_rows_are_skipped_and_flipped(): void
+    {
+        $csv = $this->csv([['02/12/2026', 'Uno', '10,00'], ['03/12/2026', 'Due', '20,00'], ['04/12/2026', 'Tre', '30,00']]);
+        $this->assertTrue($this->analyze($csv)['statement']->signsUnknown);
+
+        $this->import($csv, new StatementImportOptions($this->account()->id, skipped: [2], flipped: [1]));
+
+        $this->assertSame([1000, -2000], BankTransaction::orderBy('id')->get()->map(fn (BankTransaction $transaction) => $transaction->cents())->all());
+        // La riga scambiata c'è già anche se nel file è senza segno
+        $this->assertSame([true, true, false], array_column($this->analyze($csv)['lines'], 'isDuplicate'));
+    }
+
+    /** @return array<string, array{string}> */
+    public static function refusedFiles(): array
+    {
+        return [
+            'colonne sconosciute' => ["Quando;Cosa;Quanto\n02/12/2026;Spesa;-10,00"],
+            'date future' => ["Data;Descrizione;Importo\n02/12/2027;Uno;-10,00"],
+            'vuoto' => [''],
+        ];
+    }
+
+    #[DataProvider('refusedFiles')]
+    public function test_unusable_files_are_refused(string $csv): void
+    {
+        $this->expectException(BillingException::class);
+        $this->analyze($csv);
+    }
+
+    public function test_the_balance_updates_the_cash_when_chosen(): void
+    {
+        $result = $this->import($this->csv([['02/12/2026', 'Uno', '-10,00']]), new StatementImportOptions($this->account()->id, balanceCents: 5000));
+
+        $settings = BillingSetting::current();
+        $this->assertSame(['50.00', '2026-12-02', '2026-12-02'], [$settings->cash_balance, $settings->cash_balance_on->toDateString(), $result['balanceOn']]);
+    }
+
+    public function test_deleting_a_statement_reopens_what_it_had_paid(): void
+    {
+        $invoice = $this->invoice(['number' => '12']);
+        $rent = RecurringExpense::create(['name' => 'Affitto', 'amount' => '500.00']);
+        $csv = $this->csv([['02/12/2026', 'Fattura 12', '1.000,00'], ['03/12/2026', 'Affitto', '-500,00']]);
+        $links = app(TransactionMatching::class)->suggestLinks($this->analyze($csv)['lines']);
+        $this->assertSame(['f'.$invoice->dues->sole()->id, 'v'.$rent->id], $links);
+
+        $this->assertSame(2, $this->import($csv, new StatementImportOptions($this->account()->id, links: $links))['linked']);
+        $month = CarbonImmutable::parse('2026-12-01');
+        $this->assertSame(0, $this->residual($invoice->fresh()));
+        $this->assertTrue($rent->fresh()->isPaidIn($month));
+
+        app(StatementImport::class)->delete(BankStatement::sole());
+
+        $this->assertSame(100000, $this->residual($invoice->fresh()));
+        $this->assertFalse($rent->fresh()->isPaidIn($month));
+        $this->assertSame(0, BankTransaction::count());
+    }
+
     private function importOptions(): StatementImportOptions
     {
         return new StatementImportOptions($this->account()->id);
@@ -195,7 +193,7 @@ class StatementImportTest extends BillingTestCase
 
     private function analyze(string $csv, ?StatementImportOptions $options = null): array
     {
-        return app(StatementImport::class)->analyze($this->file($csv), $options ?? $this->importOptions());
+        return app(StatementImport::class)->analyze($this->file($csv), ($options ?? $this->importOptions())->accountId);
     }
 
     private function import(string $csv, ?StatementImportOptions $options = null): array

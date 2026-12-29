@@ -2,42 +2,36 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\BillingContact;
 use App\Services\Billing\Backup\BackupWriter;
 use App\Services\Billing\BillingException;
 use App\Support\Billing\BillingClock;
+use App\Support\Billing\BillingTab;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Throwable;
 
 class BillingController extends Controller
 {
-    public function contacts()
+    /** La prima scheda che l'utente può aprire */
+    public function index(Request $request): RedirectResponse
     {
-        return view('billing.contacts');
+        return redirect(BillingTab::openTo($request->user())[0]->url());
     }
 
-    public function deleteContact(BillingContact $contact): RedirectResponse
+    public function tab(Request $request, BillingTab $tab): View
     {
-        Gate::authorize('delete', $contact);
+        abort_unless($tab->isOpenTo($request->user()), 403);
 
-        if ($contact->invoices()->exists()) {
-            return back()->withErrors([
-                'contact' => "{$contact->name} ha fatture registrate: il contatto non si può eliminare finché esistono.",
-            ]);
-        }
-
-        $contact->delete();
-
-        return back()->with('success', 'Contatto eliminato con successo!');
+        return view('billing.tab', ['tab' => $tab]);
     }
 
-    public function settings(Request $request)
+    /** Conti correnti e regole dei tipi di spesa: nel prototipo erano fissi nel codice */
+    public function settings(Request $request): View
     {
-        abort_unless($request->user()->canManageBillingSettings(), 403);
+        abort_unless($request->user()->canEditTreasury(), 403);
 
         return view('billing.settings');
     }
@@ -54,7 +48,7 @@ class BillingController extends Controller
             @unlink($path);
 
             if ($exception instanceof BillingException) {
-                return back()->withErrors(['backup' => $exception->getMessage()]);
+                return redirect(BillingTab::Company->url())->with('billing.notice', ["Copia non salvata: {$exception->getMessage()}", true]);
             }
 
             throw $exception;
@@ -62,6 +56,6 @@ class BillingController extends Controller
 
         Log::info('Copia della Fatturazione scaricata', ['user_id' => $request->user()->id] + $result);
 
-        return response()->download($path, 'copia_fatturazione_'.BillingClock::today()->format('Y-m-d').'.zip', ['Content-Type' => 'application/zip', 'Cache-Control' => 'no-store'])->deleteFileAfterSend();
+        return response()->download($path, 'Copia dati NEwizard '.BillingClock::today()->format('Y-m-d').'.zip', ['Content-Type' => 'application/zip', 'Cache-Control' => 'no-store'])->deleteFileAfterSend();
     }
 }

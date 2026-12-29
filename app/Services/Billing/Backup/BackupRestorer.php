@@ -40,21 +40,20 @@ final class BackupRestorer
         $written = [];
 
         try {
-            $oldFiles = DB::transaction(function () use ($backup, &$written): Collection {
-                $oldFiles = $this->moduleMedia()->get();
-                $this->moduleMedia()->delete();
-
-                foreach (array_reverse(array_keys(ModuleTables::LABELS)) as $table) {
-                    DB::table($table)->delete();
-                }
+            $this->replaceWith(function () use ($backup, &$written): void {
+                $later = [];
 
                 foreach ($backup->tables as $table => $rows) {
-                    $this->insert($table, $rows);
+                    $later[$table] = $this->insert($table, $rows);
+                }
+
+                foreach (array_filter($later) as $table => $rows) {
+                    foreach ($rows as $id => $references) {
+                        DB::table($table)->where('id', $id)->update($references);
+                    }
                 }
 
                 $this->restoreAttachments($backup, $written);
-
-                return $oldFiles;
             });
         } catch (Throwable $exception) {
             Storage::disk(Media::PRIVATE_DISK)->delete($written);
@@ -68,6 +67,28 @@ final class BackupRestorer
 
             throw $exception;
         }
+    }
+
+    /**
+     * Svuota la Fatturazione e la riempie di nuovo, tutto in una transazione.
+     *
+     * @param  callable(): void  $fill
+     * @param  list<string>  $keep  tabelle da non svuotare
+     */
+    public function replaceWith(callable $fill, array $keep = []): void
+    {
+        $oldFiles = DB::transaction(function () use ($fill, $keep): Collection {
+            $oldFiles = $this->moduleMedia()->get();
+            $this->moduleMedia()->delete();
+
+            foreach (array_reverse(array_diff(array_keys(ModuleTables::LABELS), $keep)) as $table) {
+                DB::table($table)->delete();
+            }
+
+            $fill();
+
+            return $oldFiles;
+        });
 
         // I file di prima si tolgono solo a sostituzione riuscita
         $oldFiles->each(function (Media $file): void {
@@ -79,14 +100,17 @@ final class BackupRestorer
         });
     }
 
-    /** @param  list<array<string, scalar|null>>  $rows */
-    private function insert(string $table, array $rows): void
+    /**
+     * @param  list<array<string, scalar|null>>  $rows
+     * @return array<int, array<string, int>> rimandi da scrivere quando ci sono tutte le tabelle
+     */
+    private function insert(string $table, array $rows): array
     {
         // Una copia vecchia può avere colonne tolte nel frattempo; quelle nuove prendono il loro valore iniziale
         $columns = array_flip(Schema::getColumnListing($table));
         $references = array_intersect_key(ModuleTables::OUTSIDE_REFERENCES, $columns);
         $existing = array_map(fn (string $outside) => array_flip(DB::table($outside)->pluck('id')->all()), $references);
-        $creditNotes = [];
+        $later = [];
 
         foreach ($rows as &$row) {
             $row = array_intersect_key($row, $columns);
@@ -101,10 +125,11 @@ final class BackupRestorer
                 $row['iban_hash'] = Iban::hash($iban);
             }
 
-            // Una nota di credito può rimandare a una fattura scritta dopo di lei
-            if ($table === 'invoices' && isset($row['credited_invoice_id'])) {
-                $creditNotes[$row['id']] = $row['credited_invoice_id'];
-                $row['credited_invoice_id'] = null;
+            // Una nota di credito può rimandare a una fattura scritta dopo di lei, una ricevuta al suo bonifico
+            if ($table === 'invoices') {
+                $references = array_filter(array_intersect_key($row, ['credited_invoice_id' => 1, 'bank_transfer_id' => 1]));
+                $row = array_fill_keys(array_keys($references), null) + $row;
+                $later[$row['id']] = $references;
             }
         }
 
@@ -114,9 +139,7 @@ final class BackupRestorer
             DB::table($table)->insert($chunk);
         }
 
-        foreach ($creditNotes as $id => $invoiceId) {
-            DB::table($table)->where('id', $id)->update(['credited_invoice_id' => $invoiceId]);
-        }
+        return array_filter($later);
     }
 
     /** @param  list<string>  $written  file scritti finora, da togliere se qualcosa va storto */

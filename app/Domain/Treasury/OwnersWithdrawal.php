@@ -68,6 +68,6 @@ final readonly class OwnersWithdrawal
         $profit = max($availableCents, 0) * (1 - $this->taxRate / 10000);
         $dividends = $profit - min($profit * self::RESERVE_SHARE, $this->missingReserve);
 
-        return (int) floor(round($dividends * (1 - $this->withholdingRate / 10000) / $this->owners, 4));
+        return (int) round($dividends * (1 - $this->withholdingRate / 10000) / $this->owners);
     }
 }

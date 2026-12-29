@@ -19,7 +19,7 @@ final readonly class OpenDue
         public CarbonImmutable $issuedOn,
         public int $residualCents,
         public int $contactId,
-        string $contactName,
+        public string $contactName,
     ) {
         $this->normalizedName = PartyName::normalize($contactName);
     }

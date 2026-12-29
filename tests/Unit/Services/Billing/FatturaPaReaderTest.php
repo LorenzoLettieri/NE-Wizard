@@ -32,8 +32,7 @@ class FatturaPaReaderTest extends TestCase
         $this->assertSame([['2026-12-01', 122000]], $this->dues($invoice));
         $this->assertSame(FatturaPaXml::CLIENT_VAT, $invoice->buyer->vatNumber);
         $this->assertSame('ABC1234', $invoice->buyer->sdiCode);
-        $this->assertSame('Via Inventata 1', $invoice->buyer->address);
-        $this->assertSame([], $invoice->warnings);
+        $this->assertSame(['Via Inventata', '1'], [$invoice->buyer->address, $invoice->buyer->streetNumber]);
     }
 
     public function test_split_payment_and_withholding_reduce_the_payable_amount(): void
@@ -41,13 +40,12 @@ class FatturaPaReaderTest extends TestCase
         $split = $this->read(['split' => true, 'dues' => [['2026-12-01', '1000.00']]]);
         $this->assertTrue($split->splitPayment);
         $this->assertSame([122000, 100000], [$split->totalCents, $split->payableCents]);
-        $this->assertSame([], $split->warnings);
 
         $withheld = $this->read(['withholding' => '200.00', 'dues' => [['2026-12-01', '1020.00']]]);
         $this->assertSame([20000, 102000], [$withheld->withholdingCents, $withheld->payableCents]);
     }
 
-    public function test_reads_installments_and_reports_a_wrong_sum(): void
+    public function test_reads_installments_and_corrects_a_wrong_sum(): void
     {
         $dues = [['2026-12-01', '400.00'], ['2027-01-01', '400.00'], ['2027-02-01', '420.00']];
         $this->assertCount(3, $this->read(['dues' => $dues])->dues);
@@ -55,7 +53,6 @@ class FatturaPaReaderTest extends TestCase
         $dues[2][1] = '400.00';
         $invoice = $this->read(['dues' => $dues]);
         $this->assertSame([['2026-12-01', 40000], ['2027-01-01', 40000], ['2027-02-01', 42000]], $this->dues($invoice));
-        $this->assertStringContainsString('1.200,00 €', $invoice->warnings[0]);
     }
 
     public function test_same_payment_listed_for_several_bank_accounts_is_one_due(): void
@@ -63,7 +60,6 @@ class FatturaPaReaderTest extends TestCase
         $invoice = $this->read(['dues' => [['2026-12-01', '1220.00'], ['2026-12-01', '1220.00']]]);
 
         $this->assertSame([['2026-12-01', 122000]], $this->dues($invoice));
-        $this->assertSame([], $invoice->warnings);
     }
 
     public function test_missing_payment_data_gives_a_due_without_date(): void
@@ -79,8 +75,7 @@ class FatturaPaReaderTest extends TestCase
         $this->assertSame(['1/A', '2026-11-01'], [$note->creditedNumber, $note->creditedDate->toDateString()]);
 
         $many = $this->read(['type' => 'TD04', 'credited' => [['1', '2026-11-01'], ['2', '2026-11-01']]]);
-        $this->assertNull($many->creditedNumber);
-        $this->assertCount(1, $many->warnings);
+        $this->assertSame('1', $many->creditedNumber);
     }
 
     public function test_reads_a_batch_and_nature_codes(): void

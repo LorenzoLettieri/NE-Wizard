@@ -33,8 +33,9 @@ final readonly class CashAverages
     /**
      * @param  list<CashMovement>  $movements  senza giri tra conti propri e senza investimenti
      * @param  ?array{CarbonImmutable, CarbonImmutable}  $coverage  primo e ultimo movimento caricato, di qualunque tipo
+     * @param  list<string>  $fixedCategories
      */
-    public function __construct(array $movements, ?array $coverage)
+    public function __construct(array $movements, ?array $coverage, array $fixedCategories = [])
     {
         [$names, $this->incompleteMonths] = $coverage === null ? [[], 0] : $this->completeMonths(...$coverage);
         $months = array_fill_keys($names, ['income' => 0, 'costs' => 0]);
@@ -55,7 +56,7 @@ final readonly class CashAverages
 
             $months[$month]['costs'] -= $movement->cents;
             $name = $movement->category ?? CostBreakdown::NO_CATEGORY;
-            $categories[$name] ??= ['name' => $name, 'isFixed' => $movement->isFixedCost, 'months' => array_fill_keys($names, 0), 'total' => 0];
+            $categories[$name] ??= ['name' => $name, 'isFixed' => in_array($name, $fixedCategories, true), 'months' => array_fill_keys($names, 0), 'total' => 0];
             $categories[$name]['months'][$month] -= $movement->cents;
             $categories[$name]['total'] -= $movement->cents;
         }
@@ -84,11 +85,12 @@ final readonly class CashAverages
     /** Per quanti giorni basta il saldo senza nuovi incassi. Null se il saldo o i costi non si conoscono */
     public static function autonomyDays(?int $balanceCents, int $monthlyCostCents): ?int
     {
-        if ($balanceCents === null || $monthlyCostCents <= 0) {
-            return null;
-        }
-
-        return max((int) round($balanceCents / $monthlyCostCents * self::DAYS_IN_MONTH), 0);
+        return match (true) {
+            $balanceCents === null => null,
+            $balanceCents <= 0 => 0,
+            $monthlyCostCents <= 0 => null,
+            default => (int) round($balanceCents / $monthlyCostCents * self::DAYS_IN_MONTH),
+        };
     }
 
     /** @return array{list<string>, int}  mesi da usare e quanti ai bordi sono incompleti */

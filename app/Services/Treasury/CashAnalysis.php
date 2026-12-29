@@ -6,114 +6,89 @@ use App\Domain\Treasury\CashAverages;
 use App\Domain\Treasury\CashMovement;
 use App\Domain\Treasury\CostBreakdown;
 use App\Models\BankTransaction;
-use App\Models\Invoice;
-use App\Models\InvoicePayment;
+use App\Models\ExpenseCategory;
 use Carbon\CarbonImmutable;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
- * Raccoglie dal database ciò che serve alle medie e ai giorni di incasso.
+ * Entrate e uscite del conto per tipo di spesa. I giri tra conti propri non sono né incassi né spese.
  */
 final class CashAnalysis
 {
+    /** Un'uscita collegata a un bonifico archiviato è un pagamento a una persona, qualunque cosa scriva la banca */
+    private const TRANSFER_CATEGORY = 'Collaboratori e fornitori';
+
+    public function __construct(private readonly TransferTracking $transfers) {}
+
+    /** Medie degli ultimi dodici mesi completi. I fondi comuni sono un investimento, non un costo */
     public function averages(): CashAverages
     {
-        $coverage = $this->coverage();
+        $coverage = $this->transfers->coverage();
 
         if ($coverage === null) {
             return new CashAverages([], null);
         }
 
-        $movements = $this->transactions()
-            // Un mese in più dei dodici: l'ultimo può essere incompleto
-            ->where('booked_on', '>=', $coverage[1]->startOfMonth()->subMonths(12)->toDateString())
-            ->get()
-            ->reject(fn (BankTransaction $transaction) => $transaction->category?->is_investment);
+        // Un mese in più dei dodici: l'ultimo può essere incompleto
+        $movements = $this->movements($coverage[1]->startOfMonth()->subMonths(12), $coverage[1])
+            ->reject(fn (BankTransaction $transaction) => self::isInvestment($transaction));
 
-        return new CashAverages($this->cashMovements($movements), $coverage);
+        return new CashAverages(self::cashMovements($movements), $coverage, ExpenseCategory::query()->where('is_fixed_cost', true)->pluck('name')->all());
     }
 
-    /** @return array{CarbonImmutable, CarbonImmutable}|null  primo e ultimo movimento caricato */
-    public function coverage(): ?array
+    /** @return Collection<int, BankTransaction>  dal più vecchio */
+    public function movements(CarbonImmutable $from, CarbonImmutable $to): Collection
     {
-        $first = BankTransaction::query()->orderBy('booked_on')->first(['id', 'booked_on'])?->booked_on;
-        $last = BankTransaction::query()->orderByDesc('booked_on')->first(['id', 'booked_on'])?->booked_on;
-
-        return $first === null ? null : [$first, $last];
-    }
-
-    /** Entrate e uscite di un periodo. Gli investimenti sono uscite dal conto ma non costi */
-    public function breakdown(CarbonImmutable $from, CarbonImmutable $to, bool $withInvestments = true): CostBreakdown
-    {
-        $transactions = $this->transactions()->whereBetween('booked_on', [$from->toDateString(), $to->toDateString()])->get()
-            ->reject(fn (BankTransaction $transaction) => ! $withInvestments && $transaction->category?->is_investment);
-
-        return new CostBreakdown($this->cashMovements($transactions));
-    }
-
-    /** @return Collection<int, BankTransaction>  uscite di una categoria, dalla più recente */
-    public function costsIn(string $category, CarbonImmutable $from, CarbonImmutable $to): Collection
-    {
-        return $this->transactions()->outgoing()
+        return BankTransaction::query()->where('is_internal_transfer', false)
             ->whereBetween('booked_on', [$from->toDateString(), $to->toDateString()])
-            ->when(
-                $category === CostBreakdown::NO_CATEGORY,
-                fn (Builder $query) => $query->whereNull('expense_category_id'),
-                fn (Builder $query) => $query->whereRelation('category', 'name', $category),
-            )
-            ->orderByDesc('booked_on')->orderByDesc('id')
-            ->get();
+            ->with(['category', 'transfer:id,bank_transaction_id'])
+            ->orderBy('booked_on')->orderBy('id')
+            ->get()->toBase();
     }
 
-    /** I giri tra conti propri non sono né incassi né spese */
-    private function transactions(): Builder
+    /**
+     * Di quanto sale o scende il conto in un mese medio, investimenti compresi.
+     *
+     * @param  list<string>  $months  Y-m
+     */
+    public function monthlyTrend(array $months): int
     {
-        return BankTransaction::query()->where('is_internal_transfer', false)->with('category');
+        if ($months === []) {
+            return 0;
+        }
+
+        $total = $this->movements(CarbonImmutable::parse(min($months).'-01'), CarbonImmutable::parse(max($months).'-01')->endOfMonth())
+            ->sum(fn (BankTransaction $transaction) => $transaction->cents());
+
+        return (int) round($total / count($months));
+    }
+
+    /** @param  Collection<int, BankTransaction>  $transactions */
+    public static function breakdown(Collection $transactions): CostBreakdown
+    {
+        return new CostBreakdown(self::cashMovements($transactions));
+    }
+
+    public static function categoryOf(BankTransaction $transaction): string
+    {
+        return $transaction->transfer !== null ? self::TRANSFER_CATEGORY : ($transaction->category?->name ?? CostBreakdown::NO_CATEGORY);
+    }
+
+    public static function isInvestment(BankTransaction $transaction): bool
+    {
+        return $transaction->transfer === null && $transaction->category?->is_investment === true;
     }
 
     /**
      * @param  Collection<int, BankTransaction>  $transactions
      * @return list<CashMovement>
      */
-    private function cashMovements(Collection $transactions): array
+    private static function cashMovements(Collection $transactions): array
     {
-        return $transactions->toBase()->map(fn (BankTransaction $transaction) => new CashMovement(
+        return $transactions->map(fn (BankTransaction $transaction) => new CashMovement(
             $transaction->booked_on,
             $transaction->cents(),
-            $transaction->category?->name,
-            (bool) $transaction->category?->is_fixed_cost,
+            $transaction->isIncoming() ? null : self::categoryOf($transaction),
         ))->values()->all();
-    }
-
-    /**
-     * Giorni tra la data della fattura e l'incasso, solo dove c'è un movimento abbinato.
-     *
-     * @return array{average: ?int, payments: int, clients: list<array{name: string, payments: int, average: int}>}
-     */
-    public function collectionDays(CarbonImmutable $from): array
-    {
-        $days = InvoicePayment::query()
-            ->where('source', InvoicePayment::SOURCE_BANK)
-            ->where('paid_on', '>=', $from->toDateString())
-            ->whereHas('due.invoice', fn ($invoice) => $invoice->where('direction', Invoice::ISSUED))
-            ->with('due.invoice.contact:id,name')
-            ->get()
-            ->map(fn (InvoicePayment $payment) => [
-                'client' => $payment->due->invoice->contact->name,
-                // Un acconto può arrivare prima della fattura
-                'days' => max((int) $payment->due->invoice->issued_on->diffInDays($payment->paid_on), 0),
-            ])
-            ->toBase();
-
-        return [
-            'average' => $days->isEmpty() ? null : (int) round($days->avg('days')),
-            'payments' => $days->count(),
-            'clients' => $days->groupBy('client')
-                ->map(fn ($rows, string $name) => ['name' => $name, 'payments' => $rows->count(), 'average' => (int) round($rows->avg('days'))])
-                ->sortByDesc('average')
-                ->values()
-                ->all(),
-        ];
     }
 }

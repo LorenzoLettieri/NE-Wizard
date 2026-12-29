@@ -4,14 +4,10 @@ namespace App\Models;
 
 use App\Casts\DateOnly;
 use App\Domain\Billing\Cents;
-use App\Domain\Billing\InvoiceBalance;
-use App\Support\Billing\BillingClock;
-use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 /**
@@ -47,6 +43,9 @@ class Invoice extends Model
 
     public const SOURCE_XML = 'xml';
 
+    /** Aggiunta a mano in "Scadenze fatture": si conosce solo quanto incassare, quindi non entra nel fatturato */
+    public const SOURCE_SCHEDULE = 'scadenzario';
+
     public const SOURCE_PROTOTYPE = 'prototipo';
 
     protected $fillable = [
@@ -70,6 +69,7 @@ class Invoice extends Model
         'credited_invoice_id',
         'credited_invoice_number',
         'credited_invoice_date',
+        'bank_transfer_id',
         'dedupe_key',
     ];
 
@@ -98,11 +98,6 @@ class Invoice extends Model
         return $this->hasMany(InvoiceDue::class)->orderByRaw('invoice_dues.due_on is null')->orderBy('invoice_dues.due_on')->orderBy('invoice_dues.id');
     }
 
-    public function payments(): HasManyThrough
-    {
-        return $this->hasManyThrough(InvoicePayment::class, InvoiceDue::class);
-    }
-
     public function creditedInvoice(): BelongsTo
     {
         return $this->belongsTo(self::class, 'credited_invoice_id');
@@ -129,11 +124,6 @@ class Invoice extends Model
         return $this->document_type === self::CREDIT_NOTE_TYPE;
     }
 
-    public function isReceived(): bool
-    {
-        return $this->direction === self::RECEIVED;
-    }
-
     /** Gli importi di una fattura elettronica sono quelli del documento: non si correggono a mano */
     public function hasLockedAmounts(): bool
     {
@@ -144,29 +134,6 @@ class Invoice extends Model
     public function signedCents(string $attribute): int
     {
         return Cents::from($this->{$attribute}) * ($this->isCreditNote() ? -1 : 1);
-    }
-
-    /** Parte di una nota di credito che non ha ancora ridotto nessuna fattura */
-    public function unappliedCreditCents(): int
-    {
-        if (! $this->isCreditNote()) {
-            return 0;
-        }
-
-        return max(Cents::from($this->payable_amount) - $this->creditApplications->sum(fn (InvoicePayment $payment) => Cents::from($payment->amount)), 0);
-    }
-
-    public function balance(?CarbonImmutable $today = null): InvoiceBalance
-    {
-        return new InvoiceBalance(
-            $this->dues->map(fn (InvoiceDue $due) => $due->toLine())->all(),
-            $today ?? BillingClock::today(),
-        );
-    }
-
-    public function documentLabel(): string
-    {
-        return self::DOCUMENT_TYPES[$this->document_type] ?? $this->document_type;
     }
 
     public function scopeInvoicesOnly(Builder $query): Builder

@@ -21,14 +21,4 @@ final readonly class DueLine
     {
         return max($this->amountCents - $this->paidCents, 0);
     }
-
-    public function isOverdue(CarbonImmutable $today): bool
-    {
-        return $this->residualCents() > 0 && $this->dueOn !== null && $this->dueOn->lt($today);
-    }
-
-    public function daysLate(CarbonImmutable $today): int
-    {
-        return $this->isOverdue($today) ? (int) $this->dueOn->diffInDays($today) : 0;
-    }
 }

@@ -61,7 +61,7 @@ class PartyReportTest extends TestCase
 
         $this->assertSame([9000, 8000], [$breakdown->income, $breakdown->costs]);
         $this->assertSame(['income' => 0, 'costs' => 0], $breakdown->months['2026-11']);
-        $this->assertSame(['name' => 'Auto', 'total' => 4000, 'count' => 2, 'months' => ['2026-10' => 3000, '2026-11' => 0, '2026-12' => 1000], 'share' => 50.0], $breakdown->categories[0]);
-        $this->assertSame(CostBreakdown::NO_CATEGORY, $breakdown->categories[1]['name']);
+        $this->assertSame(['name' => 'Auto', 'total' => 4000, 'count' => 2, 'months' => ['2026-10' => 3000, '2026-11' => 0, '2026-12' => 1000], 'share' => 50.0], $breakdown->categories[1]);
+        $this->assertSame(CostBreakdown::NO_CATEGORY, $breakdown->categories[0]['name']);
     }
 }

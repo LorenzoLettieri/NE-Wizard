@@ -5,7 +5,6 @@ namespace App\Services\Treasury;
 use App\Domain\Billing\Cents;
 use App\Domain\Treasury\BankMovement;
 use App\Domain\Treasury\InvoiceMatcher;
-use App\Domain\Treasury\MatchProposal;
 use App\Domain\Treasury\OpenDue;
 use App\Domain\Treasury\PendingTransfer;
 use App\Domain\Treasury\TransferMatcher;
@@ -14,258 +13,242 @@ use App\Models\BankTransfer;
 use App\Models\Invoice;
 use App\Models\InvoiceDue;
 use App\Models\InvoicePayment;
-use App\Models\PlannedExpense;
 use App\Models\RecurringExpense;
-use App\Models\RecurringExpenseMonth;
 use App\Models\User;
 use App\Services\Billing\BillingException;
 use App\Services\Billing\InvoicePayments;
-use App\Support\Billing\BillingClock;
 use Carbon\CarbonImmutable;
-use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Collega i movimenti bancari alle rate delle fatture, ai bonifici e alle spese previste. Propone soltanto: scrive quando l'utente conferma.
+ * Collega i movimenti della banca alle fatture emesse, alle voci ricorrenti e ai bonifici archiviati.
+ *
+ * Un collegamento si scrive come una scelta di "Collegato a": "f12" è una rata, "f12+f15" due rate pagate insieme,
+ * "v3" una voce ricorrente, vuoto nessun collegamento.
  */
 final class TransactionMatching
 {
-    /** Le proposte riguardano i movimenti più recenti: più indietro si abbina a mano */
-    private const PROPOSAL_MOVEMENTS = 1000;
-
-    /** Le spese previste si cercano solo tra le uscite recenti */
-    private const EXPENSE_DAYS = 60;
-
-    /** Distanza massima tra la data prevista di una spesa e il suo movimento */
-    private const PLANNED_DAYS = 15;
-
     public function __construct(private readonly InvoicePayments $payments) {}
 
-    /** @return array<int, MatchProposal>  per id del movimento */
-    public function invoiceProposals(): array
+    /**
+     * Segna come incassate le fatture citate per numero in un bonifico, quando anche l'importo torna.
+     *
+     * @return int movimenti collegati
+     */
+    public function settleCited(?User $user = null): int
     {
-        $proposals = [];
+        $dues = $this->openDues();
 
-        foreach ([Invoice::ISSUED, Invoice::RECEIVED] as $direction) {
-            $dues = $this->openDues($direction);
-
-            if ($dues === []) {
-                continue;
-            }
-
-            $movements = $this->unmatched($direction)
-                ->orderByDesc('booked_on')
-                ->orderByDesc('id')
-                ->limit(self::PROPOSAL_MOVEMENTS)
-                ->get()
-                ->map(fn (BankTransaction $transaction) => $this->movement($transaction))
-                ->all();
-
-            $proposals += InvoiceMatcher::propose(array_reverse($movements), $dues);
+        if ($dues === []) {
+            return 0;
         }
 
-        return $proposals;
+        $transactions = BankTransaction::query()->incoming()
+            ->where('is_internal_transfer', false)
+            ->doesntHave('payments')
+            ->orderBy('booked_on')->orderBy('id')
+            ->get()->keyBy('id');
+
+        $movements = $transactions->map(fn (BankTransaction $transaction) => new BankMovement(
+            $transaction->id, $transaction->booked_on, $transaction->cents(), $transaction->description,
+        ))->values()->all();
+
+        $proposals = InvoiceMatcher::propose($movements, $dues, onlyCited: true);
+
+        foreach ($proposals as $id => $dueIds) {
+            $this->connect($transactions[$id], self::invoiceLink($dueIds), $user);
+        }
+
+        return count($proposals);
     }
 
     /**
-     * Rate citate nella causale, da preselezionare nell'abbinamento a mano.
+     * Collegamenti proposti per i movimenti di un file non ancora importato.
      *
-     * @return list<int>
+     * @param  list<array{bookedOn: string, description: string, cents: int, isDuplicate: bool}>  $lines
+     * @return array<int, string> posizione della riga => collegamento
      */
-    public function citedDueIds(BankTransaction $transaction): array
+    public function suggestLinks(array $lines): array
     {
-        $groups = InvoiceMatcher::citedDues($this->movement($transaction), $this->openDues($transaction->invoiceDirection()));
+        $new = array_filter($lines, fn (array $line) => ! $line['isDuplicate']);
+        $incoming = [];
 
-        return array_map(fn (OpenDue $due) => $due->id, array_merge(...array_values($groups)));
-    }
-
-    /**
-     * Collega un movimento a una o più rate, anche per una parte dell'importo.
-     *
-     * @param  array<int, int>  $dues  id della rata => centesimi
-     */
-    public function match(BankTransaction $transaction, array $dues, ?User $user = null): void
-    {
-        DB::transaction(function () use ($transaction, $dues, $user): void {
-            $transaction = BankTransaction::query()->lockForUpdate()->findOrFail($transaction->getKey());
-
-            if ($transaction->is_internal_transfer) {
-                throw new BillingException('Un giro tra conti propri non si abbina a una fattura.');
+        foreach ($new as $index => $line) {
+            if ($line['cents'] > 0) {
+                $incoming[] = new BankMovement($index, CarbonImmutable::parse($line['bookedOn']), $line['cents'], $line['description']);
             }
-
-            if ($transaction->isExpectedExpense()) {
-                throw new BillingException('Il movimento è già collegato a una spesa prevista: scollegala prima.');
-            }
-
-            if ($dues === []) {
-                throw new BillingException('Scegli almeno una rata.');
-            }
-
-            if (array_sum($dues) > $transaction->unmatchedCents()) {
-                throw new BillingException(sprintf('Gli importi superano la parte del movimento ancora da abbinare (%s).', Cents::format($transaction->unmatchedCents())));
-            }
-
-            // Sempre nello stesso ordine, così due abbinamenti contemporanei non si bloccano a vicenda
-            ksort($dues);
-
-            foreach ($dues as $dueId => $cents) {
-                $this->payments->recordFromBank(InvoiceDue::with('invoice')->findOrFail($dueId), $cents, $transaction, $user);
-            }
-        });
-    }
-
-    /** Annulla gli abbinamenti con le fatture. Gli incassi registrati a mano non si toccano */
-    public function unmatch(BankTransaction $transaction): void
-    {
-        $transaction->payments()->where('source', InvoicePayment::SOURCE_BANK)->delete();
-    }
-
-    /** @return array<int, int>  id del bonifico => id del movimento */
-    public function transferProposals(): array
-    {
-        $transfers = BankTransfer::query()->pending()->orderBy('ordered_on')->get();
-
-        if ($transfers->isEmpty()) {
-            return [];
         }
 
-        $movements = BankTransaction::query()->outgoing()
-            ->whereDoesntHave('transfer')
-            ->whereIn('amount', $transfers->map(fn (BankTransfer $transfer) => Cents::toDecimal(-$transfer->cents()))->unique()->all())
-            ->where('booked_on', '>=', $transfers->min('ordered_on')->subDays(3)->toDateString())
-            ->get();
-
-        return TransferMatcher::propose(
-            $transfers->map(fn (BankTransfer $transfer) => new PendingTransfer($transfer->id, $transfer->ordered_on, $transfer->cents(), $transfer->beneficiary_name))->all(),
-            $movements->map(fn (BankTransaction $transaction) => new BankMovement($transaction->id, $transaction->booked_on, abs($transaction->cents()), $transaction->description))->all(),
-        );
-    }
-
-    public function linkTransfer(BankTransfer $transfer, BankTransaction $transaction): void
-    {
-        DB::transaction(function () use ($transfer, $transaction): void {
-            $transaction = BankTransaction::query()->lockForUpdate()->findOrFail($transaction->getKey());
-
-            if ($transaction->cents() !== -$transfer->cents()) {
-                throw new BillingException('Bonifico e movimento hanno importi diversi.');
-            }
-
-            if ($transaction->transfer()->whereKeyNot($transfer->getKey())->exists()) {
-                throw new BillingException('Questo movimento è già collegato a un altro bonifico.');
-            }
-
-            $transfer->update(['bank_transaction_id' => $transaction->id]);
-        });
-    }
-
-    /**
-     * Uscite con lo stesso importo di una sola spesa prevista: una voce ricorrente non ancora pagata in quel mese
-     * o una spesa presunta con una data vicina.
-     *
-     * @return array<int, array{recurring: ?RecurringExpense, planned: ?PlannedExpense, on: CarbonImmutable}>  per id del movimento
-     */
-    public function expenseProposals(): array
-    {
-        $recurring = RecurringExpense::query()->with('months')->get();
-        $planned = PlannedExpense::query()->pending()->orderBy('planned_on')->get();
-
-        if ($recurring->isEmpty() && $planned->isEmpty()) {
-            return [];
-        }
-
-        $proposals = [];
+        $links = array_map(self::invoiceLink(...), InvoiceMatcher::propose($incoming, $this->openDues()));
+        $recurring = RecurringExpense::query()->with('months')->whereNotNull('amount')->get();
         $used = [];
-        $transactions = BankTransaction::query()->outgoing()->unlinked()
-            ->where('booked_on', '>=', BillingClock::today()->subDays(self::EXPENSE_DAYS)->toDateString())
-            ->orderBy('booked_on')->orderBy('id')->get();
 
-        foreach ($transactions as $transaction) {
-            $month = $transaction->booked_on->format('Y-m');
-            $candidates = $recurring
-                ->filter(fn (RecurringExpense $expense) => $expense->cents() === -$transaction->cents()
-                    && $expense->isActiveIn($transaction->booked_on)
-                    && ! isset($used["r{$expense->id}|{$month}"])
-                    && ! $expense->months->contains(fn (RecurringExpenseMonth $state) => $state->month->format('Y-m') === $month && ($state->skipped || $state->isPaid())))
-                ->map(fn (RecurringExpense $expense) => ["r{$expense->id}|{$month}", ['recurring' => $expense, 'planned' => null]])
-                ->toBase()
-                ->merge($planned
-                    ->filter(fn (PlannedExpense $expense) => $expense->cents() === -$transaction->cents()
-                        && ! isset($used["p{$expense->id}"])
-                        && abs($expense->planned_on->diffInDays($transaction->booked_on)) <= self::PLANNED_DAYS)
-                    ->map(fn (PlannedExpense $expense) => ["p{$expense->id}", ['recurring' => null, 'planned' => $expense]]));
+        foreach ($new as $index => $line) {
+            $month = CarbonImmutable::parse($line['bookedOn'])->startOfMonth();
+            $key = fn (RecurringExpense $expense) => $month->format('Y-m').'|'.$expense->id;
+            $candidates = $recurring->filter(fn (RecurringExpense $expense) => $expense->cents() > 0 && $expense->cents() === -$line['cents']
+                && ! isset($used[$key($expense)]) && ! $expense->isPaidIn($month));
 
             if ($candidates->count() === 1) {
-                [$key, $proposal] = $candidates->first();
-                $used[$key] = true;
-                $proposals[$transaction->id] = $proposal + ['on' => $transaction->booked_on];
+                $links[$index] = 'v'.$candidates->first()->id;
+                $used[$key($candidates->first())] = true;
             }
         }
 
-        return $proposals;
+        return $links;
     }
 
-    /** L'importo può essere diverso dal previsto: gli stipendi, per esempio, cambiano ogni mese */
-    public function linkRecurring(RecurringExpense $expense, CarbonImmutable $month, BankTransaction $transaction): void
+    /**
+     * Sostituisce il collegamento di un movimento. Una fattura collegata risulta incassata per intero anche se
+     * l'importo è un po' diverso, una voce ricorrente risulta già pagata in quel mese.
+     */
+    public function connect(BankTransaction $transaction, string $link, ?User $user = null): void
     {
-        DB::transaction(function () use ($expense, $month, $transaction): void {
-            $this->assertCanPayExpense($transaction);
+        DB::transaction(function () use ($transaction, $link, $user): void {
+            $transaction = BankTransaction::query()->lockForUpdate()->findOrFail($transaction->getKey());
+            $this->disconnect($transaction);
 
-            if (! $expense->isActiveIn($month)) {
-                throw new BillingException("La voce «{$expense->name}» non è attiva in quel mese.");
+            if ($link === '') {
+                return;
             }
 
-            $state = $expense->monthState($month);
+            if (preg_match('/^v(\d+)$/', $link, $match) === 1 && ! $transaction->isIncoming()) {
+                $expense = RecurringExpense::findOrFail((int) $match[1]);
+                $transaction->update(['recurring_expense_id' => $expense->id]);
+                $expense->setMonth($transaction->booked_on, ['paid' => true]);
 
-            if ($state->isPaid()) {
-                throw new BillingException("La voce «{$expense->name}» risulta già pagata in quel mese.");
+                return;
             }
 
-            $state->update(['bank_transaction_id' => $transaction->id, 'skipped' => false]);
+            if (preg_match('/^f\d+(\+f\d+)*$/', $link) !== 1 || ! $transaction->isIncoming()) {
+                throw new BillingException('Collegamento non valido.');
+            }
+
+            $dues = InvoiceDue::query()->with(['invoice', 'payments'])->findMany(self::dueIds($link));
+
+            foreach ($dues->sortBy('id') as $due) {
+                $this->payments->collectFromBank($due, $transaction, $user);
+            }
         });
     }
 
-    public function linkPlanned(PlannedExpense $expense, BankTransaction $transaction): void
+    /** Le fatture e le voci collegate tornano da incassare o da pagare */
+    public function disconnect(BankTransaction $transaction): void
     {
-        DB::transaction(function () use ($expense, $transaction): void {
-            $this->assertCanPayExpense($transaction);
+        InvoicePayment::query()->where('bank_transaction_id', $transaction->id)->delete();
 
-            if ($expense->refresh()->bank_transaction_id !== null) {
-                throw new BillingException('Questa spesa è già collegata a un altro movimento.');
+        if ($transaction->recurringExpense !== null) {
+            $transaction->recurringExpense->setMonth($transaction->booked_on, ['paid' => false]);
+            $transaction->update(['recurring_expense_id' => null]);
+        }
+    }
+
+    /**
+     * Rifà da capo i collegamenti tra i bonifici archiviati e le uscite dal conto: dipendono solo da date, importi
+     * e nomi, quindi dopo ogni importazione o eliminazione il risultato è sempre coerente.
+     */
+    public function relinkTransfers(): void
+    {
+        DB::transaction(function (): void {
+            $transfers = BankTransfer::query()->lockForUpdate()->get();
+            $movements = $transfers->isEmpty() ? collect() : BankTransaction::query()->outgoing()
+                ->whereIn('amount', $transfers->map(fn (BankTransfer $transfer) => Cents::toDecimal(-$transfer->cents()))->unique()->all())
+                ->get();
+
+            $links = TransferMatcher::propose(
+                $transfers->map(fn (BankTransfer $transfer) => new PendingTransfer($transfer->id, $transfer->ordered_on, $transfer->cents(), $transfer->beneficiary_name))->all(),
+                $movements->map(fn (BankTransaction $transaction) => new BankMovement($transaction->id, $transaction->booked_on, abs($transaction->cents()), $transaction->description))->all(),
+            );
+
+            $changed = $transfers->filter(fn (BankTransfer $transfer) => $transfer->bank_transaction_id !== ($links[$transfer->id] ?? null));
+
+            // Prima si liberano i movimenti: ognuno può stare con un bonifico solo
+            BankTransfer::query()->whereKey($changed->modelKeys())->update(['bank_transaction_id' => null]);
+
+            foreach ($changed as $transfer) {
+                if (isset($links[$transfer->id])) {
+                    BankTransfer::query()->whereKey($transfer->id)->update(['bank_transaction_id' => $links[$transfer->id]]);
+                }
             }
-
-            $expense->update(['bank_transaction_id' => $transaction->id]);
         });
     }
 
-    public function unlinkExpense(BankTransaction $transaction): void
+    /**
+     * Fatture che un'entrata può pagare, per la scelta "Collegato a".
+     *
+     * @return Collection<string, string> collegamento => testo
+     */
+    public function invoiceChoices(): Collection
     {
-        $transaction->recurringMonth()->update(['bank_transaction_id' => null]);
-        $transaction->plannedExpense()->update(['bank_transaction_id' => null]);
+        return collect($this->openDues())->mapWithKeys(fn (OpenDue $due) => [
+            'f'.$due->id => "Fattura {$due->number}, {$due->contactName}, ".Cents::format($due->residualCents),
+        ]);
     }
 
-    private function assertCanPayExpense(BankTransaction $transaction): void
+    /** @return Collection<string, string>  collegamento => testo */
+    public function recurringChoices(): Collection
     {
-        $transaction = BankTransaction::query()->lockForUpdate()->findOrFail($transaction->getKey());
+        return RecurringExpense::query()->orderBy('id')->get()->toBase()->mapWithKeys(fn (RecurringExpense $expense) => ['v'.$expense->id => $expense->label()]);
+    }
 
-        if ($transaction->isIncoming() || $transaction->is_internal_transfer) {
-            throw new BillingException('Solo un\'uscita può pagare una spesa prevista.');
+    /**
+     * Collegamento attuale di un movimento e testo con cui mostrarlo.
+     *
+     * @return array{string, string}
+     */
+    public static function currentLink(BankTransaction $transaction): array
+    {
+        if ($transaction->recurringExpense !== null) {
+            return ['v'.$transaction->recurringExpense->id, $transaction->recurringExpense->label()];
         }
 
-        if ($transaction->isExpectedExpense() || $transaction->payments->isNotEmpty()) {
-            throw new BillingException('Il movimento è già collegato a una spesa o a una fattura.');
-        }
+        $dues = $transaction->payments->sortBy('invoice_due_id')->map(fn (InvoicePayment $payment) => $payment->due);
+
+        return $dues->isEmpty()
+            ? ['', '']
+            : [self::invoiceLink($dues->pluck('id')->all()), 'Fattura '.$dues->map(fn (InvoiceDue $due) => $due->invoice->number)->implode(' + ')
+                .($dues->count() === 1 ? ', '.$dues->first()->invoice->counterparty_name.', '.Cents::format($dues->first()->netCents()) : '')];
+    }
+
+    /**
+     * Testo dei collegamenti proposti, per mostrarli prima di importare.
+     *
+     * @param  array<int, string>  $links
+     * @return array<string, string> collegamento => testo
+     */
+    public function linkTexts(array $links): array
+    {
+        $links = array_values(array_unique(array_filter($links)));
+        $choices = $this->invoiceChoices()->union($this->recurringChoices());
+        $numbers = InvoiceDue::query()->with('invoice')->findMany(array_merge([], ...array_map(self::dueIds(...), array_filter($links, fn (string $link) => str_contains($link, '+')))))
+            ->mapWithKeys(fn (InvoiceDue $due) => [$due->id => $due->invoice->number]);
+
+        return array_combine($links, array_map(fn (string $link) => $choices->get($link)
+            ?? 'Fattura '.implode(' + ', array_map(fn (int $id) => $numbers->get($id, '?'), self::dueIds($link))), $links));
+    }
+
+    /** @param  list<int>  $dueIds */
+    private static function invoiceLink(array $dueIds): string
+    {
+        sort($dueIds);
+
+        return implode('+', array_map(fn (int $id) => 'f'.$id, $dueIds));
+    }
+
+    /** @return list<int> */
+    private static function dueIds(string $link): array
+    {
+        return array_map(fn (string $part) => (int) substr($part, 1), explode('+', $link));
     }
 
     /** @return list<OpenDue> */
-    private function openDues(string $direction): array
+    private function openDues(): array
     {
         return InvoiceDue::query()->open()
-            ->whereHas('invoice', fn (Builder $invoice) => $invoice->where('direction', $direction))
+            ->whereHas('invoice', fn ($invoice) => $invoice->where('direction', Invoice::ISSUED))
             ->with(['invoice', 'payments'])
-            // Le rate più vicine per prime: tra rate uguali si salda la più vecchia
-            ->orderByRaw('due_on is null')
-            ->orderBy('due_on')
-            ->orderBy('id')
+            ->orderByRaw('due_on is null')->orderBy('due_on')->orderBy('id')
             ->get()
             ->map(fn (InvoiceDue $due) => new OpenDue(
                 id: $due->id,
@@ -277,28 +260,5 @@ final class TransactionMatching
                 contactName: $due->invoice->counterparty_name,
             ))
             ->all();
-    }
-
-    private function unmatched(string $direction): Builder
-    {
-        $query = $direction === Invoice::ISSUED ? BankTransaction::query()->incoming() : BankTransaction::query()->outgoing();
-
-        return $query->with('transfer')->where('is_internal_transfer', false)
-            ->doesntHave('payments')
-            ->doesntHave('recurringMonth')
-            ->doesntHave('plannedExpense');
-    }
-
-    /** La causale scritta sul bonifico cita spesso le fatture meglio della descrizione della banca */
-    private function movement(BankTransaction $transaction): BankMovement
-    {
-        $transfer = $transaction->transfer;
-
-        return new BankMovement(
-            $transaction->id,
-            $transaction->booked_on,
-            abs($transaction->cents()),
-            trim($transaction->description.' '.$transfer?->beneficiary_name.' '.$transfer?->description),
-        );
     }
 }

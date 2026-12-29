@@ -42,7 +42,7 @@ class CredemStatementReaderTest extends TestCase
         $this->assertSame(['2026-03-31', '2026-06-30', '2026-12-31'], array_column($statement->sections, 'closingOn'));
         $this->assertSame(['2026-12-31'], $statement->unbalancedSections());
         $this->assertSame(['2026-12-31'], $statement->sectionsAfterGap());
-        $this->assertSame([], $statement->withFlipped([])->partialMonths);
+        $this->assertSame([], $statement->partialMonths);
     }
 
     public function test_a_statement_continues_on_the_next_page(): void

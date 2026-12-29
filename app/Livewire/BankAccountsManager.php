@@ -7,7 +7,6 @@ use App\Livewire\Concerns\HasItalianValidation;
 use App\Models\BankAccount;
 use App\Models\User;
 use App\Rules\ValidIban;
-use App\Support\Billing\BillingClock;
 use App\Support\Billing\Iban;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
@@ -30,10 +29,6 @@ class BankAccountsManager extends Component
 
     public $iban;
 
-    public $manual_balance;
-
-    public $manual_balance_on;
-
     protected function canAccessComponent(User $user): bool
     {
         return $user->canEditTreasury();
@@ -52,16 +47,12 @@ class BankAccountsManager extends Component
         $this->accountId = $account->id;
         $this->name = $account->name;
         $this->iban = Iban::format($account->iban) ?: null;
-        $this->manual_balance = $account->manual_balance;
-        $this->manual_balance_on = $account->manual_balance_on?->toDateString();
         $this->isEditing = true;
     }
 
     public function save(): void
     {
         $this->iban = Iban::normalize($this->iban);
-        $this->manual_balance = $this->manual_balance === '' ? null : $this->manual_balance;
-        $this->manual_balance_on = $this->manual_balance_on ?: null;
 
         $data = $this->validate([
             'name' => ['required', 'string', 'max:100', Rule::unique('bank_accounts', 'name')->ignore($this->accountId)],
@@ -70,13 +61,7 @@ class BankAccountsManager extends Component
                     $fail('Questo IBAN è già di un altro conto.');
                 }
             }],
-            'manual_balance' => ['nullable', 'required_with:manual_balance_on', 'decimal:0,2'],
-            'manual_balance_on' => ['nullable', 'required_with:manual_balance', 'date_format:Y-m-d', 'before_or_equal:'.BillingClock::today()->toDateString()],
-        ], ['required_with' => 'Il saldo e la sua data vanno scritti insieme.'] + $this->messages(), [
-            'name' => 'nome',
-            'manual_balance' => 'saldo',
-            'manual_balance_on' => 'data del saldo',
-        ]);
+        ], attributes: ['name' => 'nome']);
 
         BankAccount::query()->findOrNew($this->accountId)->fill($data)->save();
         $this->resetForm();
@@ -90,7 +75,7 @@ class BankAccountsManager extends Component
 
         // Eliminarlo toglierebbe in cascata movimenti e incassi: prima si eliminano gli estratti conto, uno per uno
         if ($account->statements()->exists()) {
-            $this->addError('delete', "{$account->name} ha estratti conto importati: eliminali prima dalla pagina dei movimenti.");
+            $this->addError('delete', "{$account->name} ha estratti conto importati: eliminali prima da «Importa».");
 
             return;
         }
@@ -102,7 +87,7 @@ class BankAccountsManager extends Component
     public function resetForm(): void
     {
         $this->resetValidation();
-        $this->reset(['accountId', 'isEditing', 'name', 'iban', 'manual_balance', 'manual_balance_on']);
+        $this->reset(['accountId', 'isEditing', 'name', 'iban']);
     }
 
     public function render()

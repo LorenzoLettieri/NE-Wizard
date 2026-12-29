@@ -19,7 +19,7 @@ use Illuminate\Support\Str;
 final class FatturaPaReader
 {
     /**
-     * @return list<ParsedInvoice>|null  null se l'XML non è una fattura (metadati, notifiche)
+     * @return list<ParsedInvoice>|null null se l'XML non è una fattura (metadati, notifiche)
      */
     public function read(string $xml): ?array
     {
@@ -85,7 +85,7 @@ final class FatturaPaReader
 
         $name = $this->text($registry, 'Anagrafica/Denominazione')
             ?? trim($this->text($registry, 'Anagrafica/Nome').' '.$this->text($registry, 'Anagrafica/Cognome'));
-        $address = trim($this->text($element, 'Sede/Indirizzo').' '.$this->text($element, 'Sede/NumeroCivico'));
+        [$address, $streetNumber] = $this->street((string) $this->text($element, 'Sede/Indirizzo'), $this->text($element, 'Sede/NumeroCivico'));
         $country = strtoupper($this->text($registry, 'IdFiscaleIVA/IdPaese') ?? $this->text($element, 'Sede/Nazione') ?? 'IT');
         $vatNumber = TaxIds::vat($this->text($registry, 'IdFiscaleIVA/IdCodice'));
         $province = $this->text($element, 'Sede/Provincia');
@@ -97,6 +97,7 @@ final class FatturaPaReader
             vatNumber: $vatNumber === null ? null : Str::limit($vatNumber, 30, ''),
             taxCode: TaxIds::taxCode($this->text($registry, 'CodiceFiscale')),
             address: $address === '' ? null : Str::limit($address, 250, ''),
+            streetNumber: $streetNumber === null ? null : Str::limit($streetNumber, 20, ''),
             postalCode: Str::limit((string) $this->text($element, 'Sede/CAP'), 10, '') ?: null,
             city: $this->text($element, 'Sede/Comune'),
             province: $province !== null && preg_match('/^[A-Za-z]{2}$/', $province) ? strtoupper($province) : null,
@@ -105,6 +106,20 @@ final class FatturaPaReader
             sdiCode: $sdiCode,
             pec: $pec,
         );
+    }
+
+    /**
+     * Molti gestionali scrivono il civico in coda alla via: qui si separa.
+     *
+     * @return array{string, ?string}
+     */
+    private function street(string $address, ?string $streetNumber): array
+    {
+        if ($streetNumber !== null || preg_match('/^(.*[^\d\s,.])[\s,]+(?:n\.?\s*|n°\s*|snc\s*)?(\d+(?:\s?[\/-]?\s?[A-Za-z])?(?:\/\d+)?)$/iu', trim($address), $parts) !== 1) {
+            return [trim($address), $streetNumber];
+        }
+
+        return [trim($parts[1]), (string) preg_replace('/\s/', '', $parts[2])];
     }
 
     private function body(DOMElement $body, ParsedParty $seller, ParsedParty $buyer): ParsedInvoice
@@ -126,7 +141,6 @@ final class FatturaPaReader
         }
 
         $isNote = $type === Invoice::CREDIT_NOTE_TYPE;
-        $warnings = [];
         $taxable = $vat = $splitVat = $rounding = 0;
         $codes = [];
 
@@ -157,14 +171,8 @@ final class FatturaPaReader
             throw new BillingException("Fattura {$number}: importo negativo, va registrata a mano.");
         }
 
-        $dues = $isNote ? [] : $this->dues($body, $payable, $warnings);
+        $dues = $isNote ? [] : $this->dues($body, $payable);
         $credited = $isNote ? $this->children($general, 'DatiFattureCollegate') : [];
-
-        if (count($credited) > 1) {
-            // Non si può sapere come dividere l'importo: l'utente la applica dallo scadenzario
-            $warnings[] = 'Cita più fatture: va collegata a mano dallo scadenzario.';
-            $credited = [];
-        }
 
         $codes = array_values(array_unique($codes));
 
@@ -185,15 +193,11 @@ final class FatturaPaReader
             dues: $dues,
             creditedNumber: $credited === [] ? null : (Str::limit((string) $this->text($credited[0], 'IdDocumento'), 50, '') ?: null),
             creditedDate: $credited === [] ? null : $this->date($this->text($credited[0], 'Data')),
-            warnings: $warnings,
         );
     }
 
-    /**
-     * @param  list<string>  $warnings
-     * @return list<DueLine>
-     */
-    private function dues(DOMElement $body, int $payable, array &$warnings): array
+    /** @return list<DueLine> */
+    private function dues(DOMElement $body, int $payable): array
     {
         if ($payable === 0) {
             return [];
@@ -225,8 +229,6 @@ final class FatturaPaReader
         if (count($sameDue) === count($dues)) {
             return [$dues[0]];
         }
-
-        $warnings[] = sprintf('Le rate scritte nella fattura fanno %s, ma l\'importo da pagare è %s: controlla le scadenze.', Cents::format($sum), Cents::format($payable));
 
         // La differenza va sull'ultima rata; se non basta resta una rata sola, all'ultima data
         $last = array_pop($dues);

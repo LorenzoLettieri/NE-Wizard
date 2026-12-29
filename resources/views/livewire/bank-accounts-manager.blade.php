@@ -28,9 +28,6 @@
                 <div class="row g-3">
                     <x-billing.field name="name" label="Nome del conto" class="col-md-5" maxlength="100" />
                     <x-billing.field name="iban" label="IBAN" class="col-md-7" maxlength="42" autocomplete="off" />
-                    <x-billing.field name="manual_balance" label="Saldo scritto a mano (€)" type="number" step="0.01" class="col-md-5" />
-                    <x-billing.field name="manual_balance_on" label="Saldo al" type="date" class="col-md-7" />
-                    <div class="col-12 form-text mt-1">Il saldo a mano serve solo finché nessun estratto conto importato ne contiene uno.</div>
                 </div>
                 <div class="text-end mt-3">
                     <button type="button" class="btn btn-outline-secondary" wire:click="resetForm">Annulla</button>

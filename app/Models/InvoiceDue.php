@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Casts\DateOnly;
 use App\Domain\Billing\Cents;
 use App\Domain\Billing\DueLine;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -58,6 +59,26 @@ class InvoiceDue extends Model
     public function residualCents(): int
     {
         return $this->toLine()->residualCents();
+    }
+
+    /** Quanto si deve incassare in tutto: l'importo della rata meno le note di credito */
+    public function netCents(): int
+    {
+        return Cents::from($this->amount) - $this->payments
+            ->where('source', InvoicePayment::SOURCE_CREDIT_NOTE)
+            ->sum(fn (InvoicePayment $payment) => Cents::from($payment->amount));
+    }
+
+    /** Una rata azzerata da una nota di credito non è stata incassata */
+    public function isCollected(): bool
+    {
+        return $this->residualCents() === 0 && $this->payments->contains(fn (InvoicePayment $payment) => $payment->source !== InvoicePayment::SOURCE_CREDIT_NOTE);
+    }
+
+    /** Giorno dell'incasso, solo se risulta da un movimento della banca */
+    public function collectedOn(): ?CarbonImmutable
+    {
+        return $this->payments->filter(fn (InvoicePayment $payment) => $payment->isFromBank())->max('paid_on');
     }
 
     public function toLine(): DueLine

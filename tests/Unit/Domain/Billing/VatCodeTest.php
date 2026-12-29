@@ -14,10 +14,8 @@ class VatCodeTest extends TestCase
         $this->assertSame(0, VatCode::taxCents(100000, 'N6.3'));
     }
 
-    public function test_labels_unknown_codes_from_xml(): void
+    public function test_choices_are_those_of_the_client_in_the_same_order(): void
     {
-        $this->assertSame('IVA 5%', VatCode::label('5'));
-        $this->assertSame('IVA 0% - N3.5', VatCode::label('N3.5'));
-        $this->assertSame('Più aliquote', VatCode::label(null));
+        $this->assertSame(['22%', '10%', '4%', '0% N6.3 rev. charge subappalto', '0% N6.7 rev. charge comparto edile', '0% N2.2 non soggetta', '0% N4 esente'], array_values(VatCode::options()));
     }
 }

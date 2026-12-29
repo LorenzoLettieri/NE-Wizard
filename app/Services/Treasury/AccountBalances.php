@@ -5,91 +5,84 @@ namespace App\Services\Treasury;
 use App\Domain\Billing\Cents;
 use App\Models\BankAccount;
 use App\Models\BankTransaction;
+use App\Models\BillingSetting;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Collection;
 
 /**
- * Saldo dei conti: ultimo saldo certo di un estratto conto più i movimenti successivi.
- * Se nessun estratto ne contiene uno, vale quello scritto a mano.
+ * Saldo secondo la banca: ultimo saldo certo di un estratto conto più i movimenti successivi, sommato su tutti i conti.
  */
 final class AccountBalances
 {
-    /** @return Collection<int, array{account: BankAccount, cents: ?int, on: ?CarbonImmutable, isManual: bool}> */
-    public function all(): Collection
+    /** @return array{cents: int, on: CarbonImmutable, from: CarbonImmutable}|null  null se nessun estratto conto contiene un saldo */
+    public function fromBank(): ?array
     {
-        return BankAccount::query()->orderBy('name')->get()->toBase()->map(function (BankAccount $account): array {
-            $statement = $account->statements()
-                ->whereNotNull('closing_balance')
-                ->orderByDesc('closing_on')
-                ->orderByDesc('id')
-                ->first();
+        $known = [];
 
-            [$cents, $on] = match (true) {
-                $statement !== null => [Cents::from($statement->closing_balance), $statement->closing_on],
-                $account->manual_balance !== null && $account->manual_balance_on !== null => [Cents::from($account->manual_balance), $account->manual_balance_on],
-                default => [null, null],
-            };
+        foreach (BankAccount::query()->orderBy('id')->get() as $account) {
+            $statement = $account->statements()->whereNotNull('closing_balance')->orderByDesc('closing_on')->orderByDesc('id')->first();
 
-            if ($cents !== null) {
-                $later = $account->transactions()->where('booked_on', '>', $on->toDateString())->get(['id', 'booked_on', 'amount']);
-                $cents += $later->sum(fn (BankTransaction $transaction) => $transaction->cents());
-                $on = $later->max('booked_on') ?? $on;
+            if ($statement !== null) {
+                $later = $account->transactions()->where('booked_on', '>', $statement->closing_on->toDateString())->get(['id', 'booked_on', 'amount']);
+                $known[] = [
+                    'cents' => Cents::from($statement->closing_balance) + $later->sum(fn (BankTransaction $transaction) => $transaction->cents()),
+                    'on' => $later->max('booked_on') ?? $statement->closing_on,
+                    'from' => $statement->closing_on,
+                ];
             }
+        }
 
-            return ['account' => $account, 'cents' => $cents, 'on' => $on, 'isManual' => $statement === null && $cents !== null];
-        });
+        // Il saldo complessivo è aggiornato quanto il conto fermo da più tempo
+        return $known === [] ? null : [
+            'cents' => array_sum(array_column($known, 'cents')),
+            'on' => min(array_column($known, 'on')),
+            'from' => min(array_column($known, 'from')),
+        ];
+    }
+
+    /** @return array{cents: int, on: CarbonImmutable, isFromBank: bool}|null  in mancanza di quello della banca vale la giacenza scritta a mano */
+    public function current(): ?array
+    {
+        $bank = $this->fromBank();
+
+        if ($bank !== null) {
+            return ['cents' => $bank['cents'], 'on' => $bank['on'], 'isFromBank' => true];
+        }
+
+        $settings = BillingSetting::current();
+
+        return $settings->cashBalanceCents() === null || $settings->cash_balance_on === null ? null : [
+            'cents' => $settings->cashBalanceCents(),
+            'on' => $settings->cash_balance_on,
+            'isFromBank' => false,
+        ];
     }
 
     /**
-     * Saldo complessivo alla fine di mesi già passati, tolti i movimenti successivi dal saldo di oggi.
-     * Vuoto se anche un solo conto non ha un saldo o ha solo quello scritto a mano: il conto all'indietro sarebbe sbagliato.
+     * Saldo alla fine di mesi già passati, tolti i movimenti successivi da quello di oggi.
      *
-     * @param  list<CarbonImmutable>  $months
-     * @return list<array{month: CarbonImmutable, cents: int}>
+     * @param  list<string>  $months  Y-m
+     * @return array<string, int>
      */
     public function atMonthEnds(array $months): array
     {
-        $balances = $this->all();
+        $bank = $this->fromBank();
 
-        if ($balances->isEmpty() || $balances->contains(fn (array $balance) => $balance['cents'] === null || $balance['isManual'])) {
+        if ($bank === null) {
             return [];
         }
 
-        $total = $balances->sum('cents');
-        $oldest = $balances->min('on');
-        $transactions = BankTransaction::query()->get(['id', 'booked_on', 'amount']);
-        $rows = [];
+        $transactions = BankTransaction::query()->get(['id', 'booked_on', 'amount'])->toBase();
+        $balances = [];
 
         foreach ($months as $month) {
-            $end = $month->endOfMonth()->startOfDay();
-
-            // Il mese in corso non è finito: vale la riga "Adesso"
-            if ($end->gte($oldest)) {
-                continue;
+            // Il mese dell'ultimo movimento non è finito: vale il saldo di adesso
+            if ($month < $bank['on']->format('Y-m')) {
+                $balances[$month] = $bank['cents'] - $transactions
+                    ->filter(fn (BankTransaction $transaction) => $transaction->booked_on->format('Y-m') > $month)
+                    ->sum(fn (BankTransaction $transaction) => $transaction->cents());
             }
-
-            $later = $transactions->filter(fn (BankTransaction $transaction) => $transaction->booked_on->gt($end));
-            $rows[] = ['month' => $month, 'cents' => $total - $later->sum(fn (BankTransaction $transaction) => $transaction->cents())];
         }
 
-        return $rows;
-    }
-
-    /**
-     * Somma dei conti con un saldo noto. Null se non ce n'è nessuno: la previsione non mostra un totale inventato.
-     *
-     * @return array{cents: ?int, on: ?CarbonImmutable, unknown: int}
-     */
-    public function total(): array
-    {
-        $balances = $this->all();
-        $known = $balances->whereNotNull('cents');
-
-        return [
-            'cents' => $known->isEmpty() ? null : $known->sum('cents'),
-            // Il saldo complessivo è aggiornato quanto il conto fermo da più tempo
-            'on' => $known->min('on'),
-            'unknown' => $balances->count() - $known->count(),
-        ];
+        return $balances;
     }
 }

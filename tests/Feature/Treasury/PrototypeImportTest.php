@@ -58,33 +58,32 @@ class PrototypeImportTest extends BillingTestCase
 
         $account = BankAccount::query()->where('name', 'Conto principale')->sole();
         $this->assertSame([self::IBAN, '2026-11-01'], [$account->iban, $account->statements()->sole()->period_from->toDateString()]);
-        $this->assertSame(900000, app(AccountBalances::class)->total()['cents']);
+        $this->assertSame(900000, app(AccountBalances::class)->fromBank()['cents']);
 
         $transfer = BankTransfer::sole();
         $this->assertSame(['TRN123', false, $client->id], [$transfer->reference, $transfer->count_in_forecast, $transfer->billing_contact_id]);
-        $this->assertStringContainsString('Verifica del beneficiario', $transfer->description);
+        $this->assertSame(['Saldo', false], [$transfer->description, $transfer->payee_mismatch]);
         Storage::disk(Media::PRIVATE_DISK)->assertExists($transfer->media()->sole()->file_path);
 
-        $this->assertSame([['Notaio', false], ['Portatile', true]], PlannedExpense::query()->orderBy('planned_on')->get()->map(fn ($expense) => [$expense->description, $expense->is_counted])->all());
+        $this->assertSame([['Notaio', true], ['Portatile', true]], PlannedExpense::query()->orderBy('planned_on')->get()->map(fn ($expense) => [$expense->description, $expense->is_counted])->all());
     }
 
     public function test_links_become_payments_without_inventing_money(): void
     {
-        $this->import()->expectsOutputToContain('Incassi parziali')->expectsOutputToContain('La fattura 1/A del 01/11/2026 è già registrata')->assertSuccessful();
+        $this->import()->expectsOutputToContain('La fattura 1/A del 01/11/2026 è già registrata')->assertSuccessful();
 
         // Un movimento da 1.720 € su due fatture da 1.220 € e 500 €
         $this->assertSame([0, 0], [$this->residual('1/A'), $this->residual('2/A')]);
-        // Il prototipo la segnava saldata con 500 € su 1.000 €
-        $this->assertSame(50000, $this->residual('3/A'));
+        // Come nel prototipo, una fattura segnata incassata lo è per intero anche con un acconto di 500 € su 1.000 €
+        $this->assertSame(0, $this->residual('3/A'));
         // Incassata senza movimento: pagamento senza data
         $payment = $this->issued('M7')->dues->sole()->payments->sole();
         $this->assertSame(['manuale', null, '300.00'], [$payment->source, $payment->paid_on, $payment->amount]);
         // Nota di credito da 100 € su 800 €
         $this->assertSame(70000, $this->residual('4/A'));
-        // Il bonifico citato dalla fattura ricevuta la salda, al netto della ritenuta
+        // La fattura ricevuta cita il codice del bonifico che la paga
         $received = Invoice::query()->where('direction', Invoice::RECEIVED)->where('number', 'F-1')->sole();
-        $this->assertSame(['1100.00', '1000.00', 0], [$received->total_amount, $received->payable_amount, $received->dues->sole()->residualCents()]);
-        $this->assertSame('2026-11-20', $received->dues->sole()->payments->sole()->paid_on->toDateString());
+        $this->assertSame(['1100.00', '1000.00', BankTransfer::sole()->id], [$received->total_amount, $received->payable_amount, $received->bank_transfer_id]);
     }
 
     public function test_recurring_expenses_are_rebuilt_month_by_month(): void
@@ -92,13 +91,15 @@ class PrototypeImportTest extends BillingTestCase
         $this->import()->assertSuccessful();
 
         $rent = RecurringExpense::query()->where('name', 'Affitto')->sole();
-        $this->assertSame([120050, 5, null], [$rent->cents(), $rent->day_of_month, $rent->active_until]);
-        $states = $rent->months()->orderBy('month')->get()->mapWithKeys(fn ($state) => [$state->month->format('Y-m') => [$state->skipped, $state->isPaid(), $state->bank_transaction_id !== null]])->all();
+        $this->assertSame([120050, 5], [$rent->cents(), $rent->day_of_month]);
+        $months = fn (RecurringExpense $expense, string $check): array => array_map(fn (string $month) => $expense->{$check}(CarbonImmutable::parse($month)), ['2026-09-01', '2026-10-01', '2026-11-01', '2027-01-01']);
         // Spento a ottobre, riacceso a novembre e pagato con un movimento
-        $this->assertSame(['2026-10' => [true, false, false], '2026-11' => [false, true, true]], $states);
+        $this->assertSame([true, false, true, true], $months($rent, 'isActiveIn'));
+        $this->assertSame([false, false, true, false], $months($rent, 'isPaidIn'));
+        $this->assertSame($rent->id, BankTransaction::query()->where('description', 'AFFITTO')->sole()->recurring_expense_id);
 
-        // Spento da novembre e mai riacceso: è finito a ottobre
-        $this->assertSame('2026-10-01', RecurringExpense::query()->where('name', 'Leasing')->sole()->active_until->toDateString());
+        // Spento da novembre e mai riacceso
+        $this->assertSame([true, true, false, false], $months(RecurringExpense::query()->where('name', 'Leasing')->sole(), 'isActiveIn'));
         $this->assertSame(2, RecurringExpense::count());
     }
 
@@ -150,7 +151,8 @@ class PrototypeImportTest extends BillingTestCase
 
         $this->import($data)->expectsOutputToContain('Collegamenti da rivedere')->assertSuccessful();
         $this->assertSame(0, Media::count());
-        $this->assertSame(2, RecurringExpense::count());
+        // Una voce senza importo resta, da completare
+        $this->assertNull(RecurringExpense::query()->where('name', 'Senza importo')->sole()->amount);
     }
 
     private function import(?array $data = null, bool $dryRun = false)

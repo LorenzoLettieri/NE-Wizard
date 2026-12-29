@@ -23,14 +23,13 @@ final class ModuleTables
         'bank_transactions' => 'Movimenti della banca',
         'invoice_payments' => 'Pagamenti delle fatture',
         'bank_transfers' => 'Bonifici',
-        'recurring_expenses' => 'Spese ricorrenti',
+        'recurring_expenses' => 'Voci ricorrenti',
         'recurring_expense_months' => null,
-        'planned_expenses' => 'Spese programmate',
-        'late_interest_rates' => 'Tassi di mora',
+        'planned_expenses' => 'Spese presunte',
     ];
 
     /** Tabelle con un IBAN cifrato */
-    public const WITH_IBAN = ['billing_contacts', 'bank_accounts', 'bank_transfers'];
+    public const WITH_IBAN = ['billing_settings', 'billing_contacts', 'bank_accounts', 'bank_transfers'];
 
     /** Rimandi al resto di NEwizard: se la riga non c'è più il dato resta, senza collegamento */
     public const OUTSIDE_REFERENCES = ['company_id' => 'companies', 'user_id' => 'users'];

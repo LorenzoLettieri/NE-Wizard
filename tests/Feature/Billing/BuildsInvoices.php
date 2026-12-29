@@ -5,6 +5,7 @@ namespace Tests\Feature\Billing;
 use App\Domain\Billing\DueLine;
 use App\Models\BillingContact;
 use App\Models\Invoice;
+use App\Models\InvoiceDue;
 use App\Services\Billing\InvoiceData;
 use App\Services\Billing\InvoiceWriter;
 use Carbon\CarbonImmutable;
@@ -42,6 +43,12 @@ trait BuildsInvoices
             'vatCode' => 'N6.3',
             'dues' => $isNote ? [] : [$this->line($overrides['payableCents'] ?? $total, '2026-12-01')],
         ], $overrides));
+    }
+
+    /** Quanto resta da incassare o da pagare, in centesimi */
+    protected function residual(Invoice $invoice): int
+    {
+        return $invoice->dues->sum(fn (InvoiceDue $due) => $due->residualCents());
     }
 
     protected function invoice(array $overrides = []): Invoice

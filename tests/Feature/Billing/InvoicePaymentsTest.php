@@ -2,83 +2,70 @@
 
 namespace Tests\Feature\Billing;
 
-use App\Domain\Billing\InvoiceBalance;
-use App\Models\InvoiceDue;
+use App\Models\Invoice;
 use App\Models\InvoicePayment;
 use App\Services\Billing\BillingException;
 use App\Services\Billing\InvoicePayments;
 use Carbon\CarbonImmutable;
-use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Treasury\BuildsTreasury;
 
 class InvoicePaymentsTest extends BillingTestCase
 {
     use BuildsInvoices;
+    use BuildsTreasury;
 
-    private function record(InvoiceDue $due, int $cents, string $date = '2026-12-20'): InvoicePayment
+    /** Come nel pacchetto, una fattura è incassata per intero oppure no: a mano la data non si conosce */
+    public function test_collecting_settles_the_whole_due(): void
     {
-        return app(InvoicePayments::class)->record($due, $cents, CarbonImmutable::parse($date));
+        $due = $this->invoice()->dues->sole();
+        $this->payments()->collect($due);
+
+        $this->assertTrue($due->isCollected());
+        $this->assertSame(['1000.00', null, InvoicePayment::SOURCE_MANUAL], [$due->payments->sole()->amount, $due->payments->sole()->paid_on, $due->payments->sole()->source]);
+        $this->assertNull($due->collectedOn());
+
+        $this->expectException(BillingException::class);
+        $this->payments()->collect($due);
     }
 
-    public function test_partial_payments_settle_the_due(): void
+    public function test_collecting_from_the_bank_keeps_its_date(): void
     {
-        $invoice = $this->invoice();
-        $due = $invoice->dues->first();
+        $due = $this->invoice()->dues->sole();
+        $this->payments()->collectFromBank($due, $this->transaction(99000, '2026-12-10'));
 
-        $this->record($due, 50000);
-        $this->assertSame(InvoiceBalance::PARTIAL, $invoice->fresh()->balance()->status());
-        $this->assertSame(50000, $invoice->fresh()->balance()->residualCents());
-
-        $this->record($due, 50000);
-        $this->assertSame(InvoiceBalance::SETTLED, $invoice->fresh()->balance()->status());
+        $this->assertSame([0, '2026-12-10'], [$due->residualCents(), $due->collectedOn()->toDateString()]);
     }
 
-    /** @return array<string, array{0: int, 1: string}> */
-    public static function refused(): array
+    public function test_only_income_collects_only_issued_invoices(): void
     {
-        return [
-            'zero' => [0, '2026-12-20'],
-            'negativo' => [-100, '2026-12-20'],
-            'oltre il residuo' => [100001, '2026-12-20'],
-            'data futura' => [100, '2026-12-29'],
-        ];
-    }
+        $issued = $this->invoice()->dues->sole();
+        $received = $this->invoice(['direction' => Invoice::RECEIVED])->dues->sole();
 
-    #[DataProvider('refused')]
-    public function test_refuses_invalid_payments(int $cents, string $date): void
-    {
-        $due = $this->invoice()->dues->first();
-
-        try {
-            $this->record($due, $cents, $date);
-            $this->fail('Il pagamento andava rifiutato.');
-        } catch (BillingException) {
-            $this->assertSame(0, InvoicePayment::count());
+        foreach ([[$issued, -100000], [$received, 100000]] as [$due, $cents]) {
+            try {
+                $this->payments()->collectFromBank($due, $this->transaction($cents));
+                $this->fail('Il collegamento andava rifiutato.');
+            } catch (BillingException) {
+                $this->assertSame(0, InvoicePayment::count());
+            }
         }
     }
 
-    public function test_removing_a_payment_reopens_the_due(): void
+    public function test_reopening_keeps_the_credit_note(): void
     {
         $invoice = $this->invoice();
-        $payment = $this->record($invoice->dues->first(), 100000);
+        $this->invoice(['documentType' => 'TD04', 'number' => 'NC1', 'totalCents' => 40000, 'creditedNumber' => '1', 'issuedOn' => CarbonImmutable::parse('2026-12-10')]);
+        $due = $invoice->fresh()->dues->sole();
+        $this->payments()->collect($due);
+        $this->assertTrue($due->isCollected());
 
-        app(InvoicePayments::class)->remove($payment);
+        $this->payments()->reopen($due);
 
-        $this->assertSame(100000, $invoice->fresh()->balance()->residualCents());
+        $this->assertSame([60000, 60000, false], [$due->residualCents(), $due->netCents(), $due->isCollected()]);
     }
 
-    public function test_leftover_credit_can_be_used_on_another_due_of_the_same_contact(): void
+    private function payments(): InvoicePayments
     {
-        $this->invoice(['number' => '1', 'totalCents' => 30000]);
-        $other = $this->invoice(['number' => '2']);
-        $note = $this->invoice(['documentType' => 'TD04', 'number' => 'NC1', 'totalCents' => 40000, 'creditedNumber' => '1', 'issuedOn' => CarbonImmutable::parse('2026-12-10')]);
-        $foreign = $this->invoice(['number' => '3', 'contactId' => $this->contact('Beta Srl')->id]);
-        $payments = app(InvoicePayments::class);
-
-        $payments->applyCreditNote($other->dues->first(), $note, 10000);
-        $this->assertSame(90000, $other->fresh()->balance()->residualCents());
-        $this->assertSame(0, $note->fresh()->unappliedCreditCents());
-
-        $this->expectException(BillingException::class);
-        $payments->applyCreditNote($foreign->dues->first(), $note->fresh(), 1);
+        return app(InvoicePayments::class);
     }
 }

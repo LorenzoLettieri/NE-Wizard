@@ -9,13 +9,13 @@ namespace App\Domain\Billing;
 final class VatCode
 {
     private const LABELS = [
-        '22' => 'IVA 22%',
-        '10' => 'IVA 10%',
-        '4' => 'IVA 4%',
-        'N6.3' => 'IVA 0% - N6.3 subappalto edile (reverse charge)',
-        'N6.7' => 'IVA 0% - N6.7 comparto edile (reverse charge)',
-        'N2.2' => 'IVA 0% - N2.2 non soggetta',
-        'N4' => 'IVA 0% - N4 esente',
+        '22' => '22%',
+        '10' => '10%',
+        '4' => '4%',
+        'N6.3' => '0% N6.3 rev. charge subappalto',
+        'N6.7' => '0% N6.7 rev. charge comparto edile',
+        'N2.2' => '0% N2.2 non soggetta',
+        'N4' => '0% N4 esente',
     ];
 
     /** @return array<string, string> */
@@ -27,15 +27,6 @@ final class VatCode
     public static function isKnown(string $code): bool
     {
         return array_key_exists($code, self::LABELS);
-    }
-
-    public static function label(?string $code): string
-    {
-        if ($code === null || $code === '') {
-            return 'Più aliquote';
-        }
-
-        return self::LABELS[$code] ?? (is_numeric($code) ? "IVA {$code}%" : "IVA 0% - {$code}");
     }
 
     /** Aliquota percentuale; i codici natura non hanno imposta */

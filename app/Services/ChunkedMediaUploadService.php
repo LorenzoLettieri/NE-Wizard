@@ -4,8 +4,6 @@ namespace App\Services;
 
 use App\Models\Decommissioning;
 use App\Models\Gbx;
-use App\Models\BankTransfer;
-use App\Models\Invoice;
 use App\Models\Media;
 use App\Models\MediaUploadSession;
 use App\Models\PermessoEnte;
@@ -28,8 +26,6 @@ class ChunkedMediaUploadService
         'gbx' => [Gbx::class, 'gbx_media'],
         'permesso_ente' => [PermessoEnte::class, 'permessi_ente_media'],
         'decommissioning' => [Decommissioning::class, 'decommissioning_media'],
-        'invoice' => [Invoice::class, 'invoices_media'],
-        'bank_transfer' => [BankTransfer::class, 'bank_transfers_media'],
     ];
 
     public function initialize(User $user, Request $request): MediaUploadSession
@@ -349,7 +345,7 @@ class ChunkedMediaUploadService
 
     private function authorizeContext(User $user, string $context, ?Model $model): void
     {
-        if ($model instanceof Work || $model instanceof Decommissioning || $model instanceof PermessoEnte || $model instanceof Gbx || $model instanceof Invoice || $model instanceof BankTransfer) {
+        if ($model instanceof Work || $model instanceof Decommissioning || $model instanceof PermessoEnte || $model instanceof Gbx) {
             abort_unless($user->can('update', $model), 403);
 
             return;
@@ -361,8 +357,6 @@ class ChunkedMediaUploadService
             'gbx' => $user->can('create', Gbx::class),
             'permesso_ente' => $user->can('create', PermessoEnte::class),
             'decommissioning' => $user->can('create', Decommissioning::class),
-            'invoice' => $user->can('create', Invoice::class),
-            'bank_transfer' => $user->can('create', BankTransfer::class),
             default => false,
         };
 

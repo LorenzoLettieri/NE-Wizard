@@ -7,7 +7,7 @@ namespace App\Domain\Treasury;
  */
 final readonly class CostBreakdown
 {
-    public const NO_CATEGORY = 'Senza categoria';
+    public const NO_CATEGORY = 'Altro';
 
     /** @var array<string, array{income: int, costs: int}>  per mese Y-m, senza buchi */
     public array $months;

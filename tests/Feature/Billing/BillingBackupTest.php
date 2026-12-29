@@ -2,7 +2,7 @@
 
 namespace Tests\Feature\Billing;
 
-use App\Livewire\BillingBackup;
+use App\Livewire\Billing\CompanyTab;
 use App\Models\BankAccount;
 use App\Models\BankTransaction;
 use App\Models\BankTransfer;
@@ -20,6 +20,7 @@ use App\Services\Billing\Backup\ModuleTables;
 use App\Services\Billing\BillingException;
 use App\Services\Treasury\TransactionMatching;
 use App\Support\Authorization\PermissionCatalog as P;
+use App\Support\Billing\BillingTab;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -151,36 +152,44 @@ class BillingBackupTest extends BillingTestCase
         }
     }
 
-    public function test_restoring_from_the_page_needs_the_written_confirmation(): void
+    public function test_restoring_from_the_page_shows_the_copy_before_replacing_the_data(): void
     {
         $this->contact('Contatto nella copia');
         $path = $this->save();
         BillingContact::query()->delete();
 
-        $page = Livewire::actingAs($this->admin())->test(BillingBackup::class)
-            ->set('file', UploadedFile::fake()->createWithContent('copia.zip', (string) file_get_contents($path)))
+        $page = Livewire::actingAs($this->admin())->test(CompanyTab::class)
+            ->set('copy', UploadedFile::fake()->createWithContent('copia.zip', (string) file_get_contents($path)))
             ->assertHasNoErrors()
-            ->assertSet('comparison.rows.Contatti', ['copy' => 1, 'now' => 0])
-            ->set('confirmation', 'si')->call('restore')->assertHasErrors('confirmation');
+            ->assertSee('Copia del 28/12/2026: contatti 1, movimenti della banca 0, bonifici 0, fatture ricevute 0, fatture emesse 0, PDF 0.')
+            ->assertSee('Sostituisce tutti i dati presenti ora, per tutti gli utenti.');
         $this->assertSame(0, BillingContact::count());
 
-        $page->set('confirmation', 'SOSTITUISCI')->call('restore')->assertHasNoErrors()->assertSee('ricaricata');
+        $page->call('restore')->assertSet('notice', 'Copia ricaricata.')->assertSet('found', null);
         $this->assertSame('Contatto nella copia', BillingContact::sole()->name);
+
+        // Un altro file non apre nemmeno la domanda
+        $page->set('copy', UploadedFile::fake()->createWithContent('altro.json', '{"a":1}'))->assertSet('found', null)->assertSet('noticeIsError', true)
+            ->call('restore');
+        $this->assertSame(1, BillingContact::count());
     }
 
     public function test_only_who_can_do_everything_can_copy_the_data(): void
     {
         $all = [P::FATTURE_ACCESS, P::FATTURE_EDIT, P::FATTURE_IMPORT, P::FATTURE_DELETE, P::FATTURE_EXPORT, P::TESORERIA_ACCESS, P::TESORERIA_EDIT, P::TESORERIA_SOCI];
-        $this->actingAs($this->userWith(...$all))->get(route('fatture.copia'))->assertOk()->assertDownload('copia_fatturazione_2026-12-28.zip');
-        $this->actingAs($this->userWith(...$all))->get(route('fatture.impostazioni'))->assertOk()->assertSee('Salva una copia');
+        $this->actingAs($this->userWith(...$all))->get(route('fatturazione.copia'))->assertOk()->assertDownload('Copia dati NEwizard 2026-12-28.zip');
+        $this->actingAs($this->userWith(...$all))->get(BillingTab::Company->url())->assertOk()->assertSee('Salva una copia');
 
         foreach (array_slice($all, 1) as $missing) {
             $user = $this->userWith(...array_diff($all, [$missing]));
-            $this->actingAs($user)->get(route('fatture.copia'))->assertForbidden();
-            Livewire::actingAs($user)->test(BillingBackup::class)->assertForbidden();
+            $this->actingAs($user)->get(route('fatturazione.copia'))->assertForbidden();
+
+            if (BillingTab::Company->isOpenTo($user)) {
+                Livewire::actingAs($user)->test(CompanyTab::class)->assertDontSee('Salva una copia')->call('restore')->assertForbidden();
+            }
         }
 
-        $this->actingAs($this->userWith(P::FATTURE_ACCESS, P::FATTURE_EDIT))->get(route('fatture.impostazioni'))->assertOk()->assertDontSee('Copia dei dati');
+        $this->assertTrue(BillingTab::Company->isOpenTo($this->userWith(P::FATTURE_ACCESS, P::FATTURE_EDIT)));
     }
 
     public function test_commands_save_and_restore(): void
@@ -206,15 +215,14 @@ class BillingBackupTest extends BillingTestCase
         $invoice = $this->invoice(['number' => '1']);
         $this->invoice(['number' => '2']);
         $note->forceFill(['credited_invoice_id' => $invoice->id])->save();
-        app(TransactionMatching::class)->match($this->transaction(100000), [$invoice->dues()->first()->id => 100000]);
+        app(TransactionMatching::class)->connect($this->transaction(100000), 'f'.$invoice->dues()->first()->id);
         $spent = $this->transaction(-5000, description: 'STIPENDI');
         $transfer = $this->transfer(5000, attributes: ['billing_contact_id' => $supplier->id, 'bank_transaction_id' => $spent->id, 'user_id' => $user->id]);
         Storage::disk(Media::PRIVATE_DISK)->put('bank_transfers_media/vecchio.pdf', 'contenuto della ricevuta');
         $transfer->media()->create(['file_path' => 'bank_transfers_media/vecchio.pdf', 'file_name' => 'ricevuta.pdf', 'mime_type' => 'application/pdf', 'size' => 24]);
-        $rent = RecurringExpense::create(['name' => 'Affitto', 'amount' => '800', 'day_of_month' => 5, 'active_from' => '2026-01-01']);
+        $rent = RecurringExpense::create(['name' => 'Affitto', 'amount' => '800', 'day_of_month' => 5]);
         DB::table('recurring_expense_months')->insert(['recurring_expense_id' => $rent->id, 'month' => '2026-12-01', 'paid' => true]);
         PlannedExpense::create(['description' => 'Computer', 'amount' => '900', 'planned_on' => '2027-01-10']);
-        DB::table('late_interest_rates')->insertOrIgnore(['valid_from' => '2026-07-01', 'rate' => '10.15']);
         $this->assertSame(2, BankTransaction::count());
     }
 

@@ -43,6 +43,18 @@ final class InvoiceCitation
         return false;
     }
 
+    /**
+     * Le fatture citate come le scrivono di solito i clienti: "135/A", "FT 136 A".
+     *
+     * @return list<int>
+     */
+    public static function numbersIn(string $text): array
+    {
+        preg_match_all('/(?<!\d)(\d{1,4})\s?[\/\-]?\s?A\b/', $text, $matches);
+
+        return array_values(array_unique(array_map(intval(...), $matches[1])));
+    }
+
     /** Il progressivo di una fattura: 135 per "135/A", "2026/135" e "FPR 135/26" */
     public static function progressive(string $number, int $year): ?int
     {

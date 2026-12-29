@@ -7,23 +7,22 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * Eccezione di una voce ricorrente in un solo mese: saltata o pagata. Non tocca gli altri mesi.
+ * Spunte di una voce ricorrente in un mese. "Attiva" vale anche nei mesi dopo, "Già pagata" solo in quello.
  */
 class RecurringExpenseMonth extends Model
 {
     protected $fillable = [
         'recurring_expense_id',
         'month',
-        'skipped',
+        'is_active',
         'paid',
-        'bank_transaction_id',
     ];
 
     protected function casts(): array
     {
         return [
             'month' => DateOnly::class,
-            'skipped' => 'boolean',
+            'is_active' => 'boolean',
             'paid' => 'boolean',
         ];
     }
@@ -31,15 +30,5 @@ class RecurringExpenseMonth extends Model
     public function expense(): BelongsTo
     {
         return $this->belongsTo(RecurringExpense::class, 'recurring_expense_id');
-    }
-
-    public function transaction(): BelongsTo
-    {
-        return $this->belongsTo(BankTransaction::class, 'bank_transaction_id');
-    }
-
-    public function isPaid(): bool
-    {
-        return $this->paid || $this->bank_transaction_id !== null;
     }
 }

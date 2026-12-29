@@ -56,6 +56,15 @@ final class PartyName
         return $a !== [] && count(array_intersect($a, $words($second))) >= min(2, count($a));
     }
 
+    /** Tutte le parole che contano di un nome, anche dentro altre parole del testo */
+    public static function longWordsAppearIn(string $text, string $name): bool
+    {
+        $text = self::normalize($text);
+        $words = array_filter(explode(' ', self::normalize($name)), fn (string $word) => strlen($word) > 3);
+
+        return $words !== [] && array_filter($words, fn (string $word) => ! str_contains($text, $word)) === [];
+    }
+
     /** Un nome scritto tutto maiuscolo dalla banca, come lo si scrive in rubrica */
     public static function display(string $name): string
     {

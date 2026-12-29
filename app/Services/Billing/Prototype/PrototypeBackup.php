@@ -2,6 +2,7 @@
 
 namespace App\Services\Billing\Prototype;
 
+use App\Domain\Billing\Cents;
 use App\Services\Billing\BillingException;
 use Carbon\CarbonImmutable;
 use JsonException;
@@ -92,12 +93,6 @@ final class PrototypeBackup
     /** Importi scritti a mano dall'utente: "1.200,50", "900" o "900.5" */
     public static function typedCents(mixed $value): ?int
     {
-        $text = (string) preg_replace('/\s|€/u', '', self::text($value));
-
-        if (str_contains($text, ',') || preg_match('/^-?[1-9]\d{0,2}(\.\d{3})+$/', $text) === 1) {
-            $text = str_replace(['.', ','], ['', '.'], $text);
-        }
-
-        return preg_match('/^-?\d{1,10}(\.\d+)?$/', $text) === 1 ? (int) round((float) $text * 100) : null;
+        return Cents::typed(self::text($value));
     }
 }

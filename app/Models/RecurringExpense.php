@@ -2,14 +2,13 @@
 
 namespace App\Models;
 
-use App\Casts\DateOnly;
 use App\Domain\Billing\Cents;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * Spesa che torna ogni mese: affitto, stipendi, canoni. Lo stato di ogni mese sta in RecurringExpenseMonth.
+ * Spesa che torna ogni mese: affitto, stipendi, canoni. Le spunte dei singoli mesi stanno in RecurringExpenseMonth.
  */
 class RecurringExpense extends Model
 {
@@ -17,8 +16,6 @@ class RecurringExpense extends Model
         'name',
         'amount',
         'day_of_month',
-        'active_from',
-        'active_until',
     ];
 
     protected function casts(): array
@@ -26,8 +23,6 @@ class RecurringExpense extends Model
         return [
             'amount' => 'decimal:2',
             'day_of_month' => 'integer',
-            'active_from' => DateOnly::class,
-            'active_until' => DateOnly::class,
         ];
     }
 
@@ -41,17 +36,39 @@ class RecurringExpense extends Model
         return Cents::from($this->amount);
     }
 
-    public function isActiveIn(CarbonImmutable $month): bool
+    public function label(): string
     {
-        $month = $month->startOfMonth();
-
-        return $this->active_from->startOfMonth()->lte($month)
-            && ($this->active_until === null || $this->active_until->startOfMonth()->gte($month));
+        return $this->name !== '' ? $this->name : 'Voce senza nome';
     }
 
-    /** Stato di un mese, creato quando serve */
-    public function monthState(CarbonImmutable $month): RecurringExpenseMonth
+    /** Vale l'ultima scelta fatta in quel mese o prima. Senza scelte la voce è attiva */
+    public function isActiveIn(CarbonImmutable $month): bool
     {
-        return $this->months()->firstOrCreate(['month' => $month->startOfMonth()->toDateString()]);
+        $key = $month->format('Y-m');
+
+        return $this->months
+            ->filter(fn (RecurringExpenseMonth $state) => $state->is_active !== null && $state->month->format('Y-m') <= $key)
+            ->sortBy(fn (RecurringExpenseMonth $state) => $state->month->format('Y-m'))
+            ->last()?->is_active ?? true;
+    }
+
+    /** Senza un giorno scritto la spesa esce a fine mese */
+    public function dateIn(CarbonImmutable $month): CarbonImmutable
+    {
+        return $month->startOfMonth()->setDay(min(max($this->day_of_month ?: 31, 1), $month->daysInMonth));
+    }
+
+    public function isPaidIn(CarbonImmutable $month): bool
+    {
+        $key = $month->format('Y-m');
+
+        return $this->months->contains(fn (RecurringExpenseMonth $state) => $state->paid && $state->month->format('Y-m') === $key);
+    }
+
+    /** @param  array{is_active?: bool, paid?: bool}  $values */
+    public function setMonth(CarbonImmutable $month, array $values): void
+    {
+        $this->months()->updateOrCreate(['month' => $month->startOfMonth()->toDateString()], $values);
+        $this->unsetRelation('months');
     }
 }

@@ -5,35 +5,22 @@ namespace App\Domain\Billing;
 use Carbon\CarbonImmutable;
 
 /**
- * Una rata emessa con i suoi pagamenti, per calcolare quanto è costato il ritardo.
+ * Una fattura emessa non pagata alla scadenza.
  */
 final readonly class LateDue
 {
-    /** @param  list<array{on: ?CarbonImmutable, cents: int}>  $payments */
     public function __construct(
-        public int $invoiceId,
         public string $number,
         public string $client,
-        public int $amountCents,
+        public int $cents,
         public CarbonImmutable $dueOn,
-        public array $payments = [],
+        /** Giorno dell'incasso secondo la banca, null se il cliente non ha ancora pagato */
+        public ?CarbonImmutable $paidOn = null,
     ) {}
 
-    /** Senza la data di un pagamento non si sa quanto è durato il ritardo */
-    public function hasUndatedPayment(): bool
+    /** Ultimo giorno di ritardo da contare */
+    public function until(CarbonImmutable $today): CarbonImmutable
     {
-        return in_array(null, array_column($this->payments, 'on'), true);
-    }
-
-    /** Quanto manca ancora alla fine di un giorno */
-    public function residualAfter(CarbonImmutable $day): int
-    {
-        $paid = 0;
-
-        foreach ($this->payments as $payment) {
-            $paid += $payment['on'] !== null && $payment['on']->lte($day) ? $payment['cents'] : 0;
-        }
-
-        return max($this->amountCents - $paid, 0);
+        return $this->paidOn ?? $today;
     }
 }

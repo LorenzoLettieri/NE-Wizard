@@ -27,9 +27,9 @@
                     $canGbx = $navUser->can('gbx.access');
                     $canDeco = $navUser->can('deco.access');
                     $canInvoices = $navUser->canAccessInvoices();
-                    $canTreasury = $navUser->canViewTreasury();
+                    $canEditTreasury = $navUser->canEditTreasury();
                 @endphp
-                @if ($canManageUsers || $canManageTimesheets || $canBaseTables)
+                @if ($canManageUsers || $canManageTimesheets || $canBaseTables || $canEditTreasury)
                 <li class="nav-item dropdown">
                     <a class="nav-link active dropdown-toggle" href="#" id="navbarDropdown" role="button"
                         data-bs-toggle="dropdown" aria-expanded="false">
@@ -46,10 +46,13 @@
                         @if ($canBaseTables)
                         <li><a class="dropdown-item" href="{{route('admin.base-tables')}}">Tabelle di Base</a></li>
                         @endif
+                        @if ($canEditTreasury)
+                        <li><a class="dropdown-item" href="{{route('fatturazione.impostazioni')}}">Conti e tipi di spesa</a></li>
+                        @endif
                     </ul>
                 </li>
                 @endif
-                @if ($canOperatorReports || $canDecoReport || $canInvoices)
+                @if ($canOperatorReports || $canDecoReport)
                 <li class="nav-item dropdown">
                     <a class="nav-link active dropdown-toggle" href="#" id="navbarReportsDropdown" role="button"
                         data-bs-toggle="dropdown" aria-expanded="false">
@@ -61,16 +64,6 @@
                         @endif
                         @if ($canDecoReport)
                         <li><a class="dropdown-item" href="{{route('reports.decommissioning')}}">Report Deco</a></li>
-                        @endif
-                        @if ($canInvoices)
-                        <li><a class="dropdown-item" href="{{route('reports.fatturato')}}">Report Fatturato</a></li>
-                        @endif
-                        @if ($canTreasury)
-                        <li><a class="dropdown-item" href="{{route('reports.clienti-fornitori')}}">Clienti, fornitori e spese</a></li>
-                        <li><a class="dropdown-item" href="{{route('reports.tesoreria')}}">Costi e autonomia</a></li>
-                        @endif
-                        @if ($navUser->canViewOwnersWithdrawal())
-                        <li><a class="dropdown-item" href="{{route('reports.prelievo-soci')}}">Prelievo soci</a></li>
                         @endif
                     </ul>
                 </li>
@@ -106,34 +99,8 @@
                 </li>
                 @endif
                 @if ($canInvoices)
-                <li class="nav-item dropdown">
-                    <a class="nav-link active dropdown-toggle" href="#" id="navbarBillingDropdown" role="button"
-                        data-bs-toggle="dropdown" aria-expanded="false">
-                        Fatturazione
-                    </a>
-                    <ul class="dropdown-menu" aria-labelledby="navbarBillingDropdown">
-                        <li><a class="dropdown-item" href="{{route('fatture.table')}}">Fatture</a></li>
-                        <li><a class="dropdown-item" href="{{route('fatture.scadenze')}}">Scadenzario</a></li>
-                        @if ($navUser->canImportInvoices())
-                        <li><a class="dropdown-item" href="{{route('fatture.import')}}">Importa fatture</a></li>
-                        @endif
-                        <li><a class="dropdown-item" href="{{route('fatture.contatti')}}">Rubrica</a></li>
-                        @if ($canTreasury)
-                        <li><hr class="dropdown-divider"></li>
-                        <li><a class="dropdown-item" href="{{route('tesoreria.movimenti')}}">Movimenti bancari</a></li>
-                        <li><a class="dropdown-item" href="{{route('tesoreria.bonifici')}}">Bonifici</a></li>
-                        <li><a class="dropdown-item" href="{{route('tesoreria.previsione')}}">Previsione di cassa</a></li>
-                        @if ($navUser->canEditTreasury())
-                        <li><a class="dropdown-item" href="{{route('tesoreria.import')}}">Importa estratto conto</a></li>
-                        @endif
-                        @endif
-                        @if ($navUser->canManageBillingSettings())
-                        <li><hr class="dropdown-divider"></li>
-                        <li><a class="dropdown-item" href="{{route('fatture.impostazioni')}}">Impostazioni</a></li>
-                        @endif
-                        <li><hr class="dropdown-divider"></li>
-                        <li><a class="dropdown-item" href="{{route('fatture.guida')}}">Guida</a></li>
-                    </ul>
+                <li class="nav-item">
+                    <a class="nav-link active" href="{{route('fatturazione')}}">Fatturazione</a>
                 </li>
                 @endif
                 @can('works.operate')

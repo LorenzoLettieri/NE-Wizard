@@ -23,6 +23,12 @@ final class InvoiceKey
         return implode('|', ['ricevuta', $contactId, $issuedOn->toDateString(), self::kind($isCreditNote), self::normalizeNumber($number)]);
     }
 
+    /** Fatture aggiunte a mano allo scadenzario: non impediscono di registrare quella vera con lo stesso numero */
+    public static function scheduled(int $contactId, CarbonImmutable $issuedOn, string $number): string
+    {
+        return implode('|', ['scadenzario', $contactId, $issuedOn->toDateString(), self::normalizeNumber($number)]);
+    }
+
     public static function normalizeNumber(string $number): string
     {
         return mb_strtoupper((string) preg_replace('/\s+/u', '', $number));

@@ -11,10 +11,7 @@ use Carbon\CarbonImmutable;
  */
 final readonly class ParsedInvoice
 {
-    /**
-     * @param  list<DueLine>  $dues
-     * @param  list<string>  $warnings
-     */
+    /** @param  list<DueLine>  $dues */
     public function __construct(
         public string $documentType,
         public string $number,
@@ -32,7 +29,6 @@ final readonly class ParsedInvoice
         public array $dues,
         public ?string $creditedNumber,
         public ?CarbonImmutable $creditedDate,
-        public array $warnings,
     ) {}
 
     public function isCreditNote(): bool

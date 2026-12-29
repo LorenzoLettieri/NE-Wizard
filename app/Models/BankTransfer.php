@@ -27,6 +27,7 @@ class BankTransfer extends Model
         'reference',
         'description',
         'bank_status',
+        'payee_mismatch',
         'count_in_forecast',
         'bank_transaction_id',
         'user_id',
@@ -38,6 +39,7 @@ class BankTransfer extends Model
             'amount' => 'decimal:2',
             'ordered_on' => DateOnly::class,
             'count_in_forecast' => 'boolean',
+            'payee_mismatch' => 'boolean',
         ];
     }
 
@@ -59,11 +61,6 @@ class BankTransfer extends Model
     public function media(): MorphMany
     {
         return $this->morphMany(Media::class, 'mediable');
-    }
-
-    public function scopePending(Builder $query): Builder
-    {
-        return $query->whereNull('bank_transfers.bank_transaction_id');
     }
 
     /** Lo stesso bonifico registrato due volte: beneficiario, data e importo uguali */

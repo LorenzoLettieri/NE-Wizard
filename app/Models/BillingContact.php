@@ -15,7 +15,7 @@ class BillingContact extends Model
         'cliente' => 'Cliente',
         'fornitore' => 'Fornitore',
         'entrambi' => 'Cliente e fornitore',
-        'altro' => 'Altro',
+        'altro' => 'Altro (persona, ente)',
     ];
 
     protected $fillable = [
@@ -24,6 +24,7 @@ class BillingContact extends Model
         'vat_number',
         'tax_code',
         'address',
+        'street_number',
         'postal_code',
         'city',
         'province',

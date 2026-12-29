@@ -77,27 +77,22 @@ final readonly class ParsedStatement
         return $this->lines === [] ? null : max(array_map(fn (StatementLine $line) => $line->bookedOn, $this->lines));
     }
 
-    /** Il segno scelto dall'utente per un file che non lo indica */
-    public function asOutgoing(bool $outgoing): self
-    {
-        return $this->withLines(array_map(fn (StatementLine $line) => $line->withCents(abs($line->cents) * ($outgoing ? -1 : 1)), $this->lines), false);
-    }
-
-    /** @param  list<int>  $positions  movimenti di cui il file è stato letto con il segno sbagliato */
-    public function withFlipped(array $positions): self
+    /**
+     * Lo stesso estratto conto dopo le scelte dell'utente, per ricontrollare i saldi.
+     *
+     * @param  list<int>  $skipped  righe da non importare
+     * @param  list<int>  $flipped  righe di cui scambiare dare e avere
+     */
+    public function withChoices(array $skipped, array $flipped): self
     {
         $lines = [];
 
         foreach ($this->lines as $position => $line) {
-            $lines[] = in_array($position, $positions, true) ? $line->withCents(-$line->cents) : $line;
+            if (! in_array($position, $skipped, true)) {
+                $lines[] = in_array($position, $flipped, true) ? $line->withCents(-$line->cents) : $line;
+            }
         }
 
-        return $this->withLines($lines, $this->signsUnknown);
-    }
-
-    /** @param  list<StatementLine>  $lines */
-    private function withLines(array $lines, bool $signsUnknown): self
-    {
-        return new self($lines, $this->openingCents, $this->closingCents, $this->closingOn, $signsUnknown, $this->sections, $this->partialMonths, $this->contacts);
+        return new self($lines, $this->openingCents, $this->closingCents, $this->closingOn, $this->signsUnknown, $this->sections, $this->partialMonths, $this->contacts);
     }
 }
