@@ -6,7 +6,7 @@
 .fatt .sheet { display: none }
 @media print {
     @page { size: A4; margin: 14mm 14mm 18mm; @bottom-right { content: 'Pagina ' counter(page) ' di ' counter(pages); font: 9pt "Segoe UI", sans-serif } }
-    nav.navbar, #app-toasts, .print-hidden, .fatt button, .fatt #tip { display: none !important }
+    nav.navbar, #app-toasts, .fatt button, .fatt #tip { display: none !important }
     .fatt > main { max-width: none; padding: 0 }
     .fatt .bar, .fatt .column, .fatt .link { display: revert !important }
     .fatt .bar { display: grid !important }

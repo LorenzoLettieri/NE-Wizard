@@ -19,7 +19,7 @@ Quando una scelta tecnica cambierebbe ciò che il cliente vede, prevale il pacch
 
 ## Schede
 
-Una sola voce "Fatturazione" nella navbar apre la prima scheda consentita. Nomi e ordine sono in `App\Support\Billing\BillingTab`; ogni scheda è un componente in `App\Livewire\Billing`.
+Una sola voce "Fatturazione" nella navbar apre la prima scheda consentita. Nelle pagine del modulo, subito sotto, compare una seconda barra con le schede e il pulsante "?" (`x-billing.navbar`); sotto i 992 px si chiude in un pulsante con il nome della scheda aperta. Nomi e ordine sono in `App\Support\Billing\BillingTab`; ogni scheda è un componente in `App\Livewire\Billing`.
 
 | Scheda | Rotta `/fatturazione/…` | Contenuto | Permesso oltre a `fatture.access` |
 |---|---|---|---|
@@ -119,6 +119,7 @@ Tutto il resto è stato confrontato scheda per scheda, con gli stessi dati, nei 
 |---|---|
 | Mancano "Nuova fattura" e "Simula invio" | Deciso il 28/12/2026 |
 | Alcuni testi non citano più "Nuova fattura", il browser o il prototipo | Non sarebbero più veri |
+| Le schede stanno in una seconda navbar, senza logo, titolo e sottotitolo del pacchetto | Chiesto il 29/12/2026: logo e titolo erano già nella navbar di NEwizard |
 | Le schede visibili dipendono dai permessi | Nel pacchetto tutti vedevano tutto |
 | In rubrica "Impresa in NEwizard" è un elenco, non un testo libero | Collega il contatto all'impresa vera |
 | La copia è uno ZIP; il `.json` del prototipo si può ancora ricaricare | Contiene anche gli allegati senza saturare la memoria |

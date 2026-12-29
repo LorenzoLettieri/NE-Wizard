@@ -59,6 +59,16 @@ class BillingTabsTest extends BillingTestCase
             ->assertSee('Apri il manuale');
     }
 
+    public function test_the_tabs_bar_shows_only_inside_the_module(): void
+    {
+        $bar = 'aria-label="Schede della Fatturazione"';
+        $this->actingAs($this->admin());
+
+        $this->get(BillingTab::Dues->url())->assertSee($bar, false);
+        $this->get(route('fatturazione.impostazioni'))->assertSee($bar, false)->assertDontSee('Apri il manuale');
+        $this->get(route('profile'))->assertOk()->assertDontSee($bar, false);
+    }
+
     #[DataProvider('tabs')]
     public function test_every_tab_opens_without_data(BillingTab $tab): void
     {

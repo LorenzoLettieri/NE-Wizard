@@ -11,15 +11,8 @@
 .fatt h2 { font-size: 20px; line-height: 1.5; margin: 0 0 12px; font-weight: 600 }
 .fatt h3 { font-size: 18px; line-height: 1.5; margin: 1em 0; font-weight: 700 }
 .fatt p, .fatt ul, .fatt ol { margin: 1em 0 }
-.fatt > header > div, .fatt > main { max-width: 1240px; margin: auto; padding: 0 16px }
-.fatt > header { background: var(--panel); border-bottom: 1px solid var(--line) }
-.fatt > header > div { padding-top: 22px }
+.fatt > main { max-width: 1240px; margin: auto; padding: 0 16px }
 .fatt > main { padding-block: 24px 60px }
-.fatt .logo { box-sizing: content-box; width: 130px; height: 80px; object-fit: contain; background: #fff; border-radius: 8px; padding: 8px 12px }
-
-.fatt .tabs { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 16px }
-.fatt .tabs a { display: flex; align-items: center; min-height: 44px; padding: 8px 14px; border-bottom: 3px solid transparent; color: var(--link); text-decoration: none }
-.fatt .tabs a[aria-current=page] { border-color: var(--blue); color: var(--ink); font-weight: 600 }
 
 .fatt input, .fatt select, .fatt textarea { font: inherit; color: inherit; background-color: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 9px 10px; width: 100%; min-height: 44px }
 .fatt input:disabled, .fatt select:disabled { opacity: .7 }
