@@ -28,9 +28,15 @@
             const euro = (value, digits = 2) => value === null || value === undefined ? '-' : `${Number(value).toLocaleString('it-IT', { useGrouping: 'always', minimumFractionDigits: digits, maximumFractionDigits: digits })}\u00a0€`;
             const isLine = config.type === 'line';
 
+            // Con il viewBox la stampa può adattare il disegno al foglio invece di tagliarlo
+            const fit = () => {
+                const svg = this.$refs.canvas.querySelector('svg.apexcharts-svg');
+                svg?.setAttribute('viewBox', `0 0 ${parseFloat(svg.getAttribute('width'))} ${parseFloat(svg.getAttribute('height'))}`);
+            };
+
             this.chart?.destroy();
             this.chart = new ApexCharts(this.$refs.canvas, {
-                chart: { type: isLine ? 'line' : 'bar', height: 300, toolbar: { show: false }, zoom: { enabled: false }, background: 'transparent', fontFamily: 'inherit', animations: { enabled: false } },
+                chart: { events: { mounted: fit, updated: fit }, type: isLine ? 'line' : 'bar', height: 300, toolbar: { show: false }, zoom: { enabled: false }, background: 'transparent', fontFamily: 'inherit', animations: { enabled: false } },
                 theme: { mode },
                 colors: BILLING_CHART_COLORS[mode],
                 series: config.series,

@@ -80,7 +80,7 @@ class BillingBackupTest extends BillingTestCase
     public function test_every_module_table_is_in_the_copy(): void
     {
         $prefixes = '/^(billing_|invoice|bank_|expense_|recurring_|planned_|late_)/';
-        $tables = array_filter(array_map(fn (array $table) => $table['name'], Schema::getTables()), fn (string $name) => preg_match($prefixes, $name) === 1);
+        $tables = array_filter(array_map(fn (array $table) => $table['name'], Schema::getTables(Schema::getCurrentSchemaListing())), fn (string $name) => preg_match($prefixes, $name) === 1);
 
         $this->assertEqualsCanonicalizing($tables, array_keys(ModuleTables::LABELS));
     }

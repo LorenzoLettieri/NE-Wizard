@@ -120,7 +120,7 @@
                             <li class="d-flex align-items-center gap-2" wire:key="settled-{{ $state->id }}">
                                 <span class="text-body-secondary">{{ $state->expense->name }}: {{ $state->isPaid() ? 'già pagata' : 'saltata questo mese' }}</span>
                                 @if ($canEdit && $state->bank_transaction_id === null)
-                                    <button type="button" class="btn btn-link btn-sm p-0" wire:click="restoreMonth({{ $state->recurring_expense_id }}, '{{ $key }}')">Rimetti</button>
+                                    <button type="button" class="btn btn-link btn-sm p-0 d-print-none" wire:click="restoreMonth({{ $state->recurring_expense_id }}, '{{ $key }}')">Rimetti</button>
                                 @endif
                             </li>
                         @endforeach

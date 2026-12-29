@@ -50,4 +50,10 @@ class BillingGuideTest extends BillingTestCase
 
         return $matches[1];
     }
+
+    public function test_the_print_button_of_a_section_finds_it_by_class(): void
+    {
+        $this->blade('<x-billing.print-button section="billing-detail" />')->assertSee("closest('.billing-detail')");
+        $this->blade('<x-billing.print-button />')->assertSee('billingPrint(null)', false);
+    }
 }

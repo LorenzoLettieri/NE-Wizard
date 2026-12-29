@@ -12,10 +12,15 @@
         nav.navbar, #app-toasts, .table-sticky-head-overlay, .print-hidden, main .btn, .card .btn:not(.btn-link), .nav-pills, .form-select, .form-control, .form-label { display: none !important; }
         .card { border: 0 !important; box-shadow: none !important; break-inside: auto; }
         .card-body { padding: .25rem 0 !important; }
+        .billing-chart, .billing-chart .apexcharts-canvas, .billing-chart svg.apexcharts-svg { width: 100% !important; height: auto !important; min-height: 0 !important; }
         .overflow-auto { overflow: visible !important; }
         .container, .container-fluid { max-width: none !important; width: 100% !important; padding: 0 !important; }
         table { font-size: 9pt; }
-        tr, .print-keep { break-inside: avoid; }
+        tr, .alert, .print-keep { break-inside: avoid; }
+        {{-- I browser non stampano gli sfondi: il testo chiaro delle etichette sparirebbe --}}
+        .badge { padding: 0 .5rem 0 0 !important; color: inherit !important; }
+        :focus { outline: 0 !important; box-shadow: none !important; }
+        .btn-link { padding: 0 !important; color: inherit !important; font-size: inherit !important; text-decoration: none !important; }
         thead { display: table-header-group; }
         h1 { font-size: 16pt; }
         a { color: inherit !important; text-decoration: none !important; }
@@ -25,6 +30,9 @@
     (() => {
         const root = document.documentElement;
         let restore = null;
+
+        // Lo script sta in fondo alla pagina, l'intestazione deve uscire in cima al foglio
+        document.querySelector('nav.navbar')?.after(document.getElementById('billing-print-header'));
 
         const prepare = () => {
             if (restore) {

@@ -84,11 +84,16 @@ class StatementFileReaderTest extends TestCase
         $this->assertSame(['02/03/2026', 'Perché no', '1,00'], $rows[1]);
     }
 
-    public function test_pdf_and_damaged_files_are_refused_with_a_clear_message(): void
+    public function test_unread_pdf_and_damaged_files_are_refused_with_a_clear_message(): void
     {
-        foreach (["%PDF-1.7\nabc", "PK\x03\x04rotto"] as $content) {
+        // Un PDF arriva già letto dal browser: se arriva il file originale, la lettura non è riuscita
+        $pdf = $this->path();
+        file_put_contents($pdf, "%PDF-1.7\nabc");
+        $attempts = [fn () => (new StatementFileReader)->pdf($pdf), fn () => $this->read("PK\x03\x04rotto")];
+
+        foreach ($attempts as $attempt) {
             try {
-                $this->read($content);
+                $attempt();
                 $this->fail('File accettato');
             } catch (BillingException $exception) {
                 $this->assertStringContainsString('Excel', $exception->getMessage());
